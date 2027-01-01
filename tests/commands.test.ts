@@ -4,10 +4,11 @@ import {
   applyCommand, docDuration, emptyDoc, newHistory, normalizeDoc, redo, run, undo, videoTrack,
 } from "../src/state/commands.ts";
 import { buildPlan, fadeLevel, frameSize, place } from "../src/render.ts";
+import { DUCK_GAIN, duckEnvelope, gainAt, speechIntervals } from "../src/ducking.ts";
 import type { Doc, Media } from "../src/types.ts";
 
 const media = (id: string, duration: number): Media => ({
-  id, name: `${id}.mp4`, path: `C:\\v\\${id}.mp4`, duration,
+  kind: "video", id, name: `${id}.mp4`, path: `C:\\v\\${id}.mp4`, duration,
   width: 1920, height: 1080, fps: 30, hasAudio: true, needsProxy: false, heavy: false,
 });
 
@@ -82,7 +83,7 @@ test("duplikat, tempel, freeze, dan pisah audio", () => {
   doc = applyCommand(doc, { type: "detachAudio", targets: [{ clipId: "1", newId: "au" }] });
   assert.equal(audio(doc)[0].start, videoTrack(doc).clips[3].start);
   assert.equal(videoTrack(doc).clips[3].muted, true);
-  doc = applyCommand(doc, { type: "moveAudio", clipId: "au", start: 1.5 });
+  doc = applyCommand(doc, { type: "moveLayer", clipId: "au", start: 1.5 });
   assert.equal(audio(doc)[0].start, 1.5);
 });
 
@@ -114,4 +115,50 @@ test("posisi gambar dan fade", () => {
   assert.deepEqual([turned.width, turned.height], [1080, 1920]);
   assert.equal(fadeLevel({ ...clip, fadeIn: 1 }, 0.5), 0.5);
   assert.equal(fadeLevel({ ...clip, fadeOut: 2 }, 3), 0.5);
+});
+
+const style = { content: "Halo", font: "Arial", size: 48, color: "#ffffff", bold: true, shadow: true, background: false, backgroundColor: "#000000" };
+const renderText = () => ({ png: "AA==", left: 10, top: 20, width: 100, height: 40 });
+const music: Media = { ...media("m", 60), kind: "audio" };
+const photo: Media = { ...media("p", 0), kind: "image" };
+
+function layered() {
+  let doc = twoClips().doc; // video 10 detik
+  doc = applyCommand(doc, { type: "addMedia", media: [music, photo] });
+  doc = applyCommand(doc, { type: "addLayer", clipId: "mu", mediaId: "m", time: 0 });
+  doc = applyCommand(doc, { type: "addText", clipId: "t", time: 1, text: style, y: -0.3 });
+  return applyCommand(doc, { type: "addLayer", clipId: "im", mediaId: "p", time: 2 });
+}
+
+test("lapisan: gambar dan teks ke overlay, audio ke musik", () => {
+  const doc = layered();
+  const ids = (kind: string) => doc.tracks.find((t) => t.kind === kind)!.clips.map((c) => c.id);
+  assert.deepEqual(ids("overlay"), ["t", "im"]);
+  assert.deepEqual(ids("music"), ["mu"]);
+  // gambar tidak boleh masuk track video
+  assert.equal(applyCommand(doc, { type: "addClip", clipId: "z", mediaId: "p" }), doc);
+});
+
+test("musik panjang tidak memperpanjang video", () => {
+  const doc = layered();
+  assert.equal(docDuration(doc), 10);
+  const plan = buildPlan(doc, { resolution: 720, fps: 30, quality: "hemat", encoder: "cpu", output: "x.mp4" }, { text: renderText });
+  assert.equal(plan.frames, 300);
+  assert.equal(plan.audio[0].samples, 10 * 48000);
+  assert.equal(plan.audio[0].duck, true);
+  // teks selalu di atas gambar walau ditambahkan lebih dulu
+  assert.deepEqual(plan.layers.map((l) => [l.start, l.frames, l.png !== ""]), [[60, 120, false], [30, 120, true]]);
+});
+
+test("musik mengecil hanya saat suara cukup keras", () => {
+  const doc = layered();
+  // klip a: hening 1 detik, bicara 1 detik, lalu hening
+  const levels = { "C:\\v\\a.mp4": Array.from({ length: 80 }, (_, i) => (i >= 20 && i < 40 ? -20 : -60)) };
+  const intervals = speechIntervals(doc, levels);
+  assert.equal(intervals.length, 1);
+  assert.ok(Math.abs(intervals[0][0] - 1) < 0.06 && Math.abs(intervals[0][1] - 2) < 0.06);
+  const envelope = duckEnvelope(intervals);
+  assert.equal(gainAt(envelope, 0), 1);
+  assert.equal(gainAt(envelope, 1.5), DUCK_GAIN);
+  assert.equal(gainAt(envelope, 5), 1);
 });

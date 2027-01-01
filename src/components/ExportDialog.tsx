@@ -2,6 +2,8 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { duckEnvelope, speechIntervals } from "../ducking";
+import { renderText } from "../textImage";
 import { short } from "../format";
 import { buildPlan, estimateBytes, QUALITY } from "../render";
 import type { ExportOptions } from "../render";
@@ -46,7 +48,9 @@ function ExportForm() {
     const file = /\.mp4$/i.test(name) ? name.trim() : `${name.trim()}.mp4`;
     const output = `${settings.outputDir}\\${file}`;
     if ((await api.fileExists(output)) && !window.confirm(`${file} sudah ada. Timpa?`)) return;
-    void start(buildPlan(doc, { ...options, output })).catch(fail);
+    await useStore.getState().ensureLevels();
+    const envelope = duckEnvelope(speechIntervals(doc, useStore.getState().levels));
+    void start(buildPlan(doc, { ...options, output }, { envelope, text: renderText })).catch(fail);
   };
 
   return (

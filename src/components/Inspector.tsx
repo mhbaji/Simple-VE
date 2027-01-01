@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { timecode } from "../format";
+import { docDuration } from "../state/commands";
+import { FONTS } from "../textImage";
 import { useStore } from "../state/store";
-import type { ClipProps, Crop } from "../types";
+import type { ClipProps, Crop, TextStyle } from "../types";
 
 interface SliderProps {
   label: string;
@@ -40,16 +42,27 @@ export function Inspector() {
   const found = doc.tracks.flatMap((t) => t.clips.filter((c) => selected.includes(c.id)).map((c) => ({ track: t, clip: c })));
   const first = found[0];
   const media = first && doc.media.find((m) => m.id === first.clip.mediaId);
-  if (!first || !media) {
+  if (!first || (!media && !first.clip.text)) {
     return <aside className="inspector"><p className="muted">Pilih klip di timeline.</p></aside>;
   }
   const { clip, track } = first;
   const ids = found.map((f) => f.clip.id);
-  const picture = track.kind === "video";
+  const main = track.kind === "video";
+  const text = clip.text;
+  const picture = main || (track.kind === "overlay" && !text);
+  const still = clip.freeze && !main; // gambar dan teks: lamanya bisa diatur
 
   const set = (patch: Partial<ClipProps>, key?: string) =>
     dispatch({ type: "updateClips", clipIds: ids, patch }, key && `${key}:${ids.join()}`);
   const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+  const setText = (patch: Partial<TextStyle>, key?: string) => set({ text: { ...text!, ...patch } }, key);
+  const check = (label: string, checked: boolean, onChange: (v: boolean) => void) => (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  );
 
   const fade = (key: "fadeIn" | "fadeOut", label: string) => (
     <>
@@ -65,13 +78,53 @@ export function Inspector() {
 
   return (
     <aside className="inspector">
-      <h2>{ids.length > 1 ? `${ids.length} klip dipilih` : `Klip: ${media.name}`}</h2>
+      <h2>{ids.length > 1 ? `${ids.length} klip dipilih` : text ? "Pengaturan teks" : `Klip: ${media!.name}`}</h2>
       {ids.length === 1 && (
         <p className="muted">
-          {timecode(clip.start)} · {clip.duration.toFixed(2)} dtk{picture && ` · ${media.width} × ${media.height}`}
+          {timecode(clip.start)} · {clip.duration.toFixed(2)} dtk{picture && ` · ${media!.width} × ${media!.height}`}
         </p>
       )}
       <fieldset disabled={track.locked}>
+        {text && ids.length === 1 && (
+          <>
+            <textarea aria-label="Isi teks" rows={2} value={text.content}
+              onChange={(e) => setText({ content: e.target.value }, "isi")} onBlur={useStore.getState().endGroup} />
+            <label className="field">
+              Font
+              <select value={text.font} onChange={(e) => setText({ font: e.target.value })}>
+                {FONTS.map((f) => <option key={f}>{f}</option>)}
+              </select>
+            </label>
+            <Slider label="Ukuran" value={text.size} min={12} max={160} text={String(text.size)}
+              onChange={(v) => setText({ size: v }, "size")} />
+            <label className="color">
+              Warna
+              <input type="color" value={text.color} onChange={(e) => setText({ color: e.target.value }, "warna")}
+                onBlur={useStore.getState().endGroup} />
+            </label>
+            {check("Tebal", text.bold, (bold) => setText({ bold }))}
+            {check("Bayangan", text.shadow, (shadow) => setText({ shadow }))}
+            {check("Latar belakang", text.background, (background) => setText({ background }))}
+            {text.background && (
+              <label className="color">
+                Warna latar
+                <input type="color" value={text.backgroundColor}
+                  onChange={(e) => setText({ backgroundColor: e.target.value }, "latar")} onBlur={useStore.getState().endGroup} />
+              </label>
+            )}
+            <button onClick={() => set({ x: 0 })}>Tengahkan mendatar</button>
+          </>
+        )}
+        {still && ids.length === 1 && (
+          <>
+            <Slider label="Mulai" value={clip.start} min={0} max={Math.max(docDuration(doc), clip.start)} step={0.1}
+              text={`${clip.start.toFixed(1)} dtk`}
+              onChange={(v) => dispatch({ type: "moveLayer", clipId: clip.id, start: v }, `mulai:${clip.id}`)} />
+            <Slider label="Durasi" value={clip.duration} min={0.5} max={Math.max(30, clip.duration)} step={0.1}
+              text={`${clip.duration.toFixed(1)} dtk`}
+              onChange={(v) => dispatch({ type: "trim", clipId: clip.id, edge: "end", time: clip.start + v }, `durasi:${clip.id}`)} />
+          </>
+        )}
         {picture && (
           <Slider label="Zoom" value={clip.zoom * 100} min={50} max={400} text={pct(clip.zoom)}
             onChange={(v) => set({ zoom: v / 100 }, "zoom")} />
@@ -96,8 +149,10 @@ export function Inspector() {
               <button aria-pressed={cropping} onClick={() => setCropping(!cropping)}>Crop</button>
               <button onClick={() => set({ rotate: ((clip.rotate + 90) % 360) as ClipProps["rotate"] })}>Putar 90°</button>
               <button aria-pressed={clip.flip} onClick={flipSelected}>Flip</button>
-              <button aria-pressed={clip.background === "blur"}
-                onClick={() => set({ background: clip.background === "blur" ? "color" : "blur" })}>Latar blur</button>
+              {main && (
+                <button aria-pressed={clip.background === "blur"}
+                  onClick={() => set({ background: clip.background === "blur" ? "color" : "blur" })}>Latar blur</button>
+              )}
             </div>
             {cropping && SIDES.map(([side, opposite, label]) => (
               <Slider key={side} label={label} value={Math.round(clip.crop[side] * 100)} min={0} max={90}
@@ -105,7 +160,7 @@ export function Inspector() {
                 // sisakan minimal 10% gambar
                 onChange={(v) => set({ crop: { ...clip.crop, [side]: Math.min(v / 100, 0.9 - clip.crop[opposite]) } }, `crop-${side}`)} />
             ))}
-            {clip.background === "color" && (
+            {main && clip.background === "color" && (
               <label className="color">
                 Warna latar
                 <input type="color" value={clip.color} onChange={(e) => set({ color: e.target.value }, "color")}
@@ -121,10 +176,15 @@ export function Inspector() {
           {fade("fadeIn", "Fade masuk")}
           {fade("fadeOut", "Fade keluar")}
         </div>
+        {track.kind === "music" &&
+          check("Kecilkan otomatis saat ada suara bicara", clip.duck, (duck) => {
+            set({ duck });
+            void useStore.getState().ensureLevels();
+          })}
         {!clip.freeze && (
           <div className="pair">
-            {picture && (
-              <button disabled={!media.hasAudio || clip.muted} onClick={detachSelected}>Pisah audio</button>
+            {main && (
+              <button disabled={!media!.hasAudio || clip.muted} onClick={detachSelected}>Pisah audio</button>
             )}
             <button aria-pressed={clip.muted} onClick={() => set({ muted: !clip.muted })}>Bisukan</button>
           </div>

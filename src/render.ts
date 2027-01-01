@@ -1,6 +1,7 @@
 // Hitungan gambar dan waktu yang dipakai bersama oleh preview dan ekspor,
 // supaya hasil ekspor sama dengan yang terlihat.
-import type { Clip, Crop, Doc, Media, Ratio } from "./types.ts";
+import { docDuration } from "./state/commands.ts";
+import type { Clip, Crop, Doc, Media, Ratio, TextStyle } from "./types.ts";
 
 export interface Placement {
   /** Posisi dan ukuran gambar (setelah crop) di dalam bingkai. */
@@ -89,7 +90,30 @@ export interface Segment extends Piece {
   color: string;
 }
 
+/** Gambar, B-roll, atau teks di atas video utama. */
+export interface Layer {
+  /** Posisi dan lama di hasil (frame). */
+  start: number;
+  frames: number;
+  /** Salah satu: file sumber, atau PNG (base64) untuk teks. */
+  path: string;
+  png: string;
+  still: boolean;
+  from: number;
+  speed: number;
+  rotate: number;
+  flip: boolean;
+  crop: Crop;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  fadeIn: number;
+  fadeOut: number;
+}
+
 export interface AudioPiece extends Piece {
+  duck: boolean;
   /** Posisi di hasil (sampel 48 kHz). */
   delay: number;
   samples: number;
@@ -107,11 +131,35 @@ export interface RenderPlan {
   /** `blank` = bagian hitam tanpa suara. */
   segments: (Segment | { frames: number; blank: true })[];
   audio: AudioPiece[];
+  layers: Layer[];
+  /** [detik, penguatan] untuk musik yang mengecil. */
+  envelope: [number, number][];
 }
+
+/** Gambar teks (PNG base64) dan posisinya di bingkai. */
+export type TextRenderer = (
+  style: TextStyle,
+  frame: { width: number; height: number },
+  x: number,
+  y: number,
+) => { png: string; left: number; top: number; width: number; height: number };
+
+/** Klip musik dipotong di akhir video, sehingga fade keluarnya terjadi di sana. */
+export const clipToEnd = (clip: Clip, end: number): Clip => ({
+  ...clip,
+  duration: Math.max(0, Math.min(clip.duration, end - clip.start)),
+});
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
-export function buildPlan(doc: Doc, options: ExportOptions): RenderPlan {
+/** Urutan tumpuk: gambar dan B-roll di bawah, teks selalu di atas. */
+export const layerOrder = (clips: Clip[]): Clip[] => [...clips.filter((c) => !c.text), ...clips.filter((c) => c.text)];
+
+export function buildPlan(
+  doc: Doc,
+  options: ExportOptions,
+  extra: { envelope?: [number, number][]; text?: TextRenderer } = {},
+): RenderPlan {
   const { fps } = options;
   const frame = frameSize(doc.ratio, options.resolution);
   // Batas tiap klip dibulatkan dari posisi kumulatif supaya selisih tidak menumpuk.
@@ -160,18 +208,69 @@ export function buildPlan(doc: Doc, options: ExportOptions): RenderPlan {
     });
   }
 
+  const end = docDuration(doc);
   const audio: AudioPiece[] = doc.tracks
     .filter((t) => t.kind !== "video" && !t.muted)
-    .flatMap((t) => t.clips)
-    .map((clip) => ({
+    .flatMap((t) => t.clips.map((c) => ({ kind: t.kind, clip: t.kind === "music" ? clipToEnd(c, end) : c })))
+    .filter(({ clip }) => !clip.text && clip.duration > 0)
+    .map(({ kind, clip }) => ({
       ...piece(clip, false),
       delay: Math.round(clip.start * SAMPLE_RATE),
       samples: Math.round(clip.duration * SAMPLE_RATE),
+      duck: kind === "music" && clip.duck,
     }))
     .filter((p) => p.hasAudio && p.volume > 0);
 
+  const overlay = doc.tracks.find((t) => t.kind === "overlay")!;
+  const layers: Layer[] = overlay.hidden
+    ? []
+    : layerOrder(overlay.clips).flatMap((clip): Layer[] => {
+        const start = at(clip.start);
+        const frames = at(clip.start + clip.duration) - start;
+        if (frames <= 0) return [];
+        const base = {
+          start,
+          frames,
+          path: "",
+          png: "",
+          still: clip.freeze,
+          from: clip.in,
+          speed: clip.speed,
+          rotate: clip.rotate,
+          flip: clip.flip,
+          crop: clip.crop,
+          fadeIn: Math.min(clip.fadeIn, clip.duration),
+          fadeOut: Math.min(clip.fadeOut, clip.duration),
+        };
+        if (clip.text) {
+          if (!extra.text) return [];
+          const t = extra.text(clip.text, frame, clip.x, clip.y);
+          return [{
+            ...base,
+            png: t.png,
+            rotate: 0,
+            flip: false,
+            crop: { left: 0, top: 0, right: 0, bottom: 0 },
+            width: t.width,
+            height: t.height,
+            x: Math.round(t.left),
+            y: Math.round(t.top),
+          }];
+        }
+        const source = media(clip.mediaId);
+        const p = place(frame, source, clip);
+        return [{
+          ...base,
+          path: source.path,
+          width: even(p.width),
+          height: even(p.height),
+          x: Math.round(p.left),
+          y: Math.round(p.top),
+        }];
+      });
+
   const videoFrames = segments.reduce((sum, s) => sum + s.frames, 0);
-  const total = Math.max(videoFrames, ...audio.map((a) => Math.ceil(((a.delay + a.samples) / SAMPLE_RATE) * fps)));
+  const total = Math.max(videoFrames, at(end));
   if (total > videoFrames) segments.push({ frames: total - videoFrames, blank: true });
 
   return {
@@ -184,5 +283,7 @@ export function buildPlan(doc: Doc, options: ExportOptions): RenderPlan {
     frames: total,
     segments,
     audio,
+    layers,
+    envelope: extra.envelope ?? [],
   };
 }

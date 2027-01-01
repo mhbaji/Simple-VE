@@ -1,48 +1,29 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { setGain } from "../audio";
+import { duckEnvelope, gainAt, speechIntervals } from "../ducking";
 import { timecode } from "../format";
-import { fadeLevel, place, rotatedSize } from "../render";
+import { clipToEnd, fadeLevel, place, rotatedSize } from "../render";
 import { docDuration, videoTrack } from "../state/commands";
 import { cacheKey, useStore } from "../state/store";
 import type { Clip, Media } from "../types";
+import { Layers } from "./Layers";
+import { useFollow, useSource } from "./follow";
 import { Icon } from "./Icon";
 
 const end = (c: Clip) => c.start + c.duration;
 
-/** File yang bisa diputar WebView untuk sebuah media. */
-function useSource(media: Media | undefined): string | undefined {
-  const project = useStore((s) => s.open)!;
-  if (!media || project.missing.includes(media.path)) return undefined;
-  const proxy = project.cache[cacheKey(media)]?.proxy;
-  const file = proxy ?? (media.needsProxy ? undefined : media.path);
-  return file && convertFileSrc(file);
-}
-
 /** Satu klip audio di luar track video, mengikuti posisi playhead. */
-function AudioClip({ clip, media }: { clip: Clip; media: Media }) {
+function AudioClip({ clip, media, level }: { clip: Clip; media: Media; level: number }) {
   const src = useSource(media);
   const ref = useRef<HTMLAudioElement>(null);
-  const time = useStore((s) => s.time);
-  const playing = useStore((s) => s.playing);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const target = clip.in + (time - clip.start) * clip.speed;
-    el.playbackRate = clip.speed;
-    setGain(el, clip.muted ? 0 : clip.volume * fadeLevel(clip, time - clip.start));
-    if (Math.abs(el.currentTime - target) > (playing ? 0.2 : 0.03)) el.currentTime = target;
-    if (playing && el.paused) el.play().catch(() => {});
-    else if (!playing && !el.paused) el.pause();
-  }, [time, playing, clip, src]);
-
+  useFollow(ref, clip, level, src);
   return src ? <audio ref={ref} src={src} crossOrigin="anonymous" preload="auto" /> : null;
 }
 
 export function Preview() {
   const project = useStore((s) => s.open)!;
   const settings = useStore((s) => s.settings)!;
+  const levels = useStore((s) => s.levels);
   const time = useStore((s) => s.time);
   const seekId = useStore((s) => s.seekId);
   const playing = useStore((s) => s.playing);
@@ -177,10 +158,12 @@ export function Preview() {
   else if (clip && !src) message = "Menyiapkan preview…";
 
   const n = settings.gridSize;
+  const envelope = useMemo(() => duckEnvelope(speechIntervals(doc, levels)), [doc, levels]);
+  // Suara overlay dikeluarkan oleh elemen videonya sendiri di <Layers>.
   const audible = doc.tracks
-    .filter((t) => t.kind !== "video" && !t.muted)
-    .flatMap((t) => t.clips)
-    .filter((c) => time >= c.start && time < end(c));
+    .filter((t) => t.kind !== "video" && t.kind !== "overlay" && !t.muted)
+    .flatMap((t) => t.clips.map((c) => ({ music: t.kind === "music", clip: t.kind === "music" ? clipToEnd(c, duration) : c })))
+    .filter(({ clip }) => time >= clip.start && time < end(clip));
 
   return (
     <main className="preview">
@@ -226,6 +209,7 @@ export function Preview() {
               </div>
             </div>
           </div>
+          <Layers size={size} grid={grid} />
           {message && <p className="frame-message">{message}</p>}
           {grid && (
             <>
@@ -243,9 +227,10 @@ export function Preview() {
         </button>
         <span className="time">{timecode(time)} / {timecode(duration)}</span>
       </div>
-      {audible.map((c) => {
-        const source = doc.media.find((m) => m.id === c.mediaId);
-        return source && <AudioClip key={c.id} clip={c} media={source} />;
+      {audible.map(({ music, clip }) => {
+        const source = doc.media.find((m) => m.id === clip.mediaId);
+        const level = music && clip.duck ? gainAt(envelope, time) : 1;
+        return source && <AudioClip key={clip.id} clip={clip} media={source} level={level} />;
       })}
     </main>
   );

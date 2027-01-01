@@ -3,7 +3,7 @@
 
 use std::{
     fs,
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -12,6 +12,7 @@ use std::{
     },
 };
 
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -81,12 +82,36 @@ impl Part {
     }
 }
 
+/// Gambar, B-roll, atau teks di atas video utama.
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Layer {
+    start: u64,
+    frames: u64,
+    /// Kosong untuk teks; gambarnya ada di `png`.
+    path: String,
+    png: String,
+    still: bool,
+    from: f64,
+    speed: f64,
+    rotate: u32,
+    flip: bool,
+    crop: Crop,
+    width: u32,
+    height: u32,
+    x: i64,
+    y: i64,
+    fade_in: f64,
+    fade_out: f64,
+}
+
 #[derive(Deserialize, Clone)]
 pub struct AudioPiece {
     #[serde(flatten)]
     piece: Piece,
     delay: u64,
     samples: u64,
+    duck: bool,
 }
 
 #[derive(Deserialize, Clone)]
@@ -102,6 +127,8 @@ pub struct Plan {
     frames: u64,
     segments: Vec<Part>,
     audio: Vec<AudioPiece>,
+    layers: Vec<Layer>,
+    envelope: Vec<(f64, f64)>,
 }
 
 #[derive(Serialize, Clone)]
@@ -138,6 +165,8 @@ fn audio_chain(p: &Piece, samples: u64) -> String {
     if (speed - 1.0).abs() > 1e-6 {
         f += &format!(",atempo={speed:.6}");
     }
+    // Mono diperdengarkan penuh di kedua telinga, sama seperti preview.
+    f += ",pan=stereo|FL<FL+FC+0.707*BL+0.707*SL|FR<FR+FC+0.707*BR+0.707*SR";
     f += &format!(
         ",volume={:.4},aformat=sample_fmts=s16:channel_layouts=stereo,apad,atrim=end_sample={samples},asetpts=N/SR/TB",
         p.volume
@@ -160,23 +189,7 @@ fn video_graph(s: &Segment, plan: &Plan) -> String {
         pre += "trim=end_frame=1,";
     }
     pre += &format!("setpts=PTS/{:.6},fps={fps}:start_time=0", s.piece.speed);
-    pre += match s.rotate {
-        90 => ",transpose=1",
-        180 => ",hflip,vflip",
-        270 => ",transpose=2",
-        _ => "",
-    };
-    if s.flip {
-        pre += ",hflip";
-    }
-    let c = &s.crop;
-    pre += &format!(
-        ",crop=w=iw*{:.6}:h=ih*{:.6}:x=iw*{:.6}:y=ih*{:.6}",
-        1.0 - c.left - c.right,
-        1.0 - c.top - c.bottom,
-        c.left,
-        c.top
-    );
+    pre += &orient(s.rotate, s.flip, &s.crop);
     let fg = format!("scale={}:{},setsar=1", s.width, s.height);
     let mut graph = if s.blur {
         // Sama dengan preview: gambar diperbesar menutupi bingkai lalu diburamkan 3% lebar.
@@ -205,7 +218,108 @@ fn video_graph(s: &Segment, plan: &Plan) -> String {
             s.piece.fade_out
         );
     }
-    graph + ",format=yuv420p[v]"
+    graph + ",format=yuv420p[base]"
+}
+
+/// Putar, balik, dan potong, dengan urutan yang sama seperti preview.
+fn orient(rotate: u32, flip: bool, c: &Crop) -> String {
+    let mut f = String::from(match rotate {
+        90 => ",transpose=1",
+        180 => ",hflip,vflip",
+        270 => ",transpose=2",
+        _ => "",
+    });
+    if flip {
+        f += ",hflip";
+    }
+    f + &format!(
+        ",crop=w=iw*{:.6}:h=ih*{:.6}:x=iw*{:.6}:y=ih*{:.6}",
+        1.0 - c.left - c.right,
+        1.0 - c.top - c.bottom,
+        c.left,
+        c.top
+    )
+}
+
+/// Tumpuk lapisan yang terlihat di potongan mulai frame `start` sepanjang `length` frame.
+/// `input` adalah nomor input FFmpeg berikutnya.
+fn add_layers(cmd: &mut Command, plan: &Plan, work: &Path, start: u64, length: u64, mut input: usize) -> String {
+    let fps = plan.fps as f64;
+    let mut graph = String::new();
+    let mut current = String::from("base");
+    for (i, layer) in plan.layers.iter().enumerate() {
+        let first = layer.start.max(start);
+        let last = (layer.start + layer.frames).min(start + length);
+        if first >= last {
+            continue;
+        }
+        let count = last - first;
+        // Bagian lapisan yang sudah lewat sebelum potongan ini.
+        let skip = (first - layer.start) as f64 / fps;
+        if layer.path.is_empty() {
+            cmd.arg("-i").arg(work.join(format!("layer{i}.png")));
+        } else if layer.still {
+            cmd.arg("-i").arg(&layer.path);
+        } else {
+            let from = layer.from + skip * layer.speed;
+            let seconds = count as f64 / fps * layer.speed + 0.5;
+            cmd.args(["-ss", &format!("{from:.6}"), "-t", &format!("{seconds:.6}"), "-i"])
+                .arg(&layer.path);
+        }
+        graph += &format!(";[{input}:v:0]");
+        if layer.still {
+            graph += &format!("loop=loop=-1:size=1,setpts=N/({}*TB)", plan.fps);
+        } else {
+            graph += &format!("setpts=PTS/{:.6},fps={}:start_time=0", layer.speed, plan.fps);
+        }
+        if !layer.path.is_empty() {
+            graph += &orient(layer.rotate, layer.flip, &layer.crop);
+        }
+        graph += &format!(
+            ",scale={}:{},setsar=1,format=rgba,trim=end_frame={count},setpts=PTS-STARTPTS+{skip:.6}/TB",
+            layer.width, layer.height
+        );
+        // Fade dihitung dari awal lapisan, jadi tetap benar walau terbagi dua potongan.
+        let seconds = layer.frames as f64 / fps;
+        if layer.fade_in > 0.0 {
+            graph += &format!(",fade=t=in:st=0:d={:.4}:alpha=1", layer.fade_in);
+        }
+        if layer.fade_out > 0.0 {
+            graph += &format!(
+                ",fade=t=out:st={:.4}:d={:.4}:alpha=1",
+                (seconds - layer.fade_out).max(0.0),
+                layer.fade_out
+            );
+        }
+        graph += &format!(",setpts=PTS-STARTPTS+{:.6}/TB[l{i}]", (first - start) as f64 / fps);
+        graph += &format!(";[{current}][l{i}]overlay=x={}:y={}:eof_action=pass[o{i}]", layer.x, layer.y);
+        current = format!("o{i}");
+        input += 1;
+    }
+    graph + &format!(";[{current}]format=yuv420p[v]")
+}
+
+/// Gain musik sebagai audio, dikalikan dengan suara musik.
+fn write_envelope(file: &Path, points: &[(f64, f64)], samples: u64) -> std::io::Result<()> {
+    let mut out = BufWriter::new(fs::File::create(file)?);
+    let mut next = 0;
+    for n in 0..samples {
+        let t = n as f64 / SAMPLE_RATE as f64;
+        while next < points.len() && points[next].0 < t {
+            next += 1;
+        }
+        let gain = if next == points.len() || next == 0 {
+            1.0
+        } else {
+            let (t0, g0) = points[next - 1];
+            let (t1, g1) = points[next];
+            if t1 == t0 { g1 } else { g0 + (g1 - g0) * (t - t0) / (t1 - t0) }
+        };
+        let bytes = (gain as f32).to_le_bytes();
+        out.write_all(&bytes)?;
+        out.write_all(&bytes)?;
+    }
+    out.flush()
 }
 
 fn encoder_args(cmd: &mut Command, plan: &Plan, nvenc: bool) {
@@ -222,16 +336,18 @@ fn encoder_args(cmd: &mut Command, plan: &Plan, nvenc: bool) {
         .args(["-bf", "0", "-profile:v", "high", "-pix_fmt", "yuv420p"]);
 }
 
-fn segment_command(part: &Part, plan: &Plan, nvenc: bool, out: &Path) -> Command {
+fn segment_command(part: &Part, plan: &Plan, work: &Path, start: u64, nvenc: bool, out: &Path) -> Command {
     let mut cmd = tool("ffmpeg");
     cmd.args(["-v", "error", "-y"]);
     let samples = part.frames() * SAMPLE_RATE / plan.fps as u64;
     let silence = format!("anullsrc=r={SAMPLE_RATE}:cl=stereo");
-    let graph = match part {
+    let mut inputs = 1;
+    let mut graph = match part {
         Part::Blank { .. } => {
             let black = format!("color=c=black:s={}x{}:r={}", plan.width, plan.height, plan.fps);
             cmd.args(["-f", "lavfi", "-i", &black, "-f", "lavfi", "-i", &silence]);
-            format!("[0:v]format=yuv420p[v];[1:a]atrim=end_sample={samples}[a]")
+            inputs = 2;
+            format!("[0:v]format=yuv420p[base];[1:a]atrim=end_sample={samples}[a]")
         }
         Part::Clip(s) => {
             let p = &s.piece;
@@ -241,11 +357,13 @@ fn segment_command(part: &Part, plan: &Plan, nvenc: bool, out: &Path) -> Command
                 format!("[0:a:0]{}[a]", audio_chain(p, samples))
             } else {
                 cmd.args(["-f", "lavfi", "-i", &silence]);
+                inputs = 2;
                 format!("[1:a]atrim=end_sample={samples}[a]")
             };
             format!("{};{audio}", video_graph(s, plan))
         }
     };
+    graph += &add_layers(&mut cmd, plan, work, start, part.frames(), inputs);
     cmd.args(["-filter_complex", &graph, "-map", "[v]", "-map", "[a]"])
         .args(["-frames:v", &part.frames().to_string()]);
     encoder_args(&mut cmd, plan, nvenc);
@@ -307,9 +425,15 @@ fn render(
     let mut done = 0;
     let mut list = String::new();
     report(0.0, 1, encoder);
+    for (i, layer) in plan.layers.iter().enumerate().filter(|(_, l)| l.path.is_empty()) {
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(&layer.png)
+            .map_err(|e| e.to_string())?;
+        fs::write(work.join(format!("layer{i}.png")), png).map_err(|e| e.to_string())?;
+    }
     for (i, part) in plan.segments.iter().enumerate() {
         let name = format!("seg{i:05}.mov");
-        let cmd = segment_command(part, plan, nvenc, &work.join(&name));
+        let cmd = segment_command(part, plan, work, done, nvenc, &work.join(&name));
         run(state, cmd, |n| {
             report((done + n.min(part.frames())) as f64 / total * 92.0, 2, encoder)
         })?;
@@ -323,7 +447,9 @@ fn render(
     cmd.args(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i"])
         .arg(work.join("list.txt"));
     let mut graph = String::new();
-    let mut inputs = String::from("[0:a]");
+    let mut inputs = vec![String::from("[0:a]")];
+    let mut ducked = String::new();
+    let mut ducked_count = 0;
     for (i, a) in plan.audio.iter().enumerate() {
         cmd.args(["-ss", &format!("{:.6}", a.piece.from), "-t", &format!("{:.6}", a.piece.length), "-i"])
             .arg(&a.piece.path);
@@ -333,14 +459,32 @@ fn render(
             a.delay,
             n = i + 1
         );
-        inputs += &format!("[a{}]", i + 1);
+        if a.duck && !plan.envelope.is_empty() {
+            ducked += &format!("[a{}]", i + 1);
+            ducked_count += 1;
+        } else {
+            inputs.push(format!("[a{}]", i + 1));
+        }
+    }
+    if ducked_count > 0 {
+        // Musik digabung dulu, lalu dikalikan dengan kurva pengecilan.
+        let samples = plan.frames * SAMPLE_RATE / plan.fps as u64;
+        let gain = work.join("gain.f32");
+        write_envelope(&gain, &plan.envelope, samples).map_err(|e| e.to_string())?;
+        cmd.args(["-f", "f32le", "-ar", "48000", "-ac", "2", "-i"]).arg(&gain);
+        graph += &format!(
+            "{ducked}amix=inputs={ducked_count}:normalize=0:duration=longest,apad,atrim=end_sample={samples}[bus];[bus][{}:a]amultiply[music];",
+            plan.audio.len() + 1
+        );
+        inputs.push("[music]".into());
     }
     if plan.audio.is_empty() {
         cmd.args(["-map", "0:v", "-map", "0:a"]);
     } else {
         graph += &format!(
-            "{inputs}amix=inputs={}:normalize=0:duration=first,alimiter=limit=0.98:level=disabled[a]",
-            plan.audio.len() + 1
+            "{}amix=inputs={}:normalize=0:duration=first,alimiter=limit=0.98:level=disabled[a]",
+            inputs.concat(),
+            inputs.len()
         );
         // lewat file supaya baris perintah tidak terlalu panjang
         fs::write(work.join("filter.txt"), graph).map_err(|e| e.to_string())?;
@@ -371,7 +515,8 @@ fn check(plan: &Plan) -> Result<(), String> {
             Part::Clip(s) => Some(&s.piece.path),
             Part::Blank { .. } => None,
         })
-        .chain(plan.audio.iter().map(|a| &a.piece.path));
+        .chain(plan.audio.iter().map(|a| &a.piece.path))
+        .chain(plan.layers.iter().map(|l| &l.path).filter(|p| !p.is_empty()));
     for source in sources {
         let real = fs::canonicalize(source).map_err(|_| format!("File tidak ditemukan: {source}"))?;
         if Some(&real) == target.as_ref() {

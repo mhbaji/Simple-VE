@@ -20,6 +20,7 @@ pub fn run() {
             media::probe_media,
             media::make_thumbnail,
             media::make_proxy,
+            media::audio_levels,
             export::start_export,
             export::cancel_export,
             export::file_exists,

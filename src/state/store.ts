@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { api } from "../api";
-import type { Cache, Clip, Media, Project, Ratio, Settings, TrackKind } from "../types";
+import { speechClips } from "../ducking";
+import type { Levels } from "../ducking";
+import type { Cache, Clip, Media, Project, Ratio, Settings, TextStyle, TrackKind } from "../types";
 import { docDuration, emptyDoc, newHistory, normalizeDoc, redo, run, undo, videoTrack } from "./commands";
 import type { Command, History } from "./commands";
 
@@ -35,6 +37,11 @@ interface State {
   snapping: boolean;
   zoom: number; // piksel per detik di timeline
   clipboard: { kind: TrackKind; clip: Clip }[];
+  /** Tingkat suara file yang dipakai untuk mengecilkan musik. */
+  levels: Levels;
+  ensureLevels: () => Promise<void>;
+  addText: (style: TextStyle, y: number) => void;
+  addLayer: (mediaId: string) => void;
 
   init: () => Promise<void>;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
@@ -70,6 +77,8 @@ let proxyQueue: Promise<unknown> = Promise.resolve();
 
 let lastGroup: string | null = null;
 
+const pendingLevels = new Map<string, Promise<void>>();
+
 export const useStore = create<State>((set, get) => {
   const toProject = (open: Open): Project => ({
     version: 1,
@@ -99,6 +108,7 @@ export const useStore = create<State>((set, get) => {
       seekId: get().seekId + 1,
     });
     scheduleSave();
+    void get().ensureLevels();
   };
 
   /** Simpan hasil turunan hanya jika project yang sama masih terbuka. */
@@ -113,13 +123,13 @@ export const useStore = create<State>((set, get) => {
   const prepare = (dir: string, media: Media) => {
     const key = cacheKey(media);
     const cache = get().open?.cache[key];
-    if (!cache?.thumb) {
+    if (media.kind !== "audio" && !cache?.thumb) {
       api
         .makeThumbnail(dir, key, media.path, media.duration)
         .then((thumb) => setCache(dir, key, { thumb }))
         .catch(get().fail);
     }
-    if (!cache?.proxy && (media.needsProxy || (media.heavy && get().settings?.useProxy))) {
+    if (media.kind === "video" && !cache?.proxy && (media.needsProxy || (media.heavy && get().settings?.useProxy))) {
       get().requestProxy(media);
     }
   };
@@ -168,6 +178,7 @@ export const useStore = create<State>((set, get) => {
       busy: [],
     });
     await api.setSession({ dir, name: project.name });
+    void get().ensureLevels();
     media.filter((m) => !missing.includes(m.path)).forEach((m) => prepare(dir, m));
   };
 
@@ -184,6 +195,7 @@ export const useStore = create<State>((set, get) => {
     snapping: true,
     zoom: 20,
     clipboard: [],
+    levels: {},
 
     fail: (error) => set({ error: String(error) }),
 
@@ -272,7 +284,7 @@ export const useStore = create<State>((set, get) => {
     freezeAtPlayhead: () =>
       get().dispatch({ type: "freeze", time: get().time, ids: [uid(), uid()], duration: FREEZE_SECONDS }),
     flipSelected: () => {
-      const items = selection().filter((i) => i.kind === "video");
+      const items = selection().filter((i) => (i.kind === "video" || i.kind === "overlay") && !i.clip.text);
       if (!items.length) return;
       get().dispatch({ type: "updateClips", clipIds: items.map((i) => i.clip.id), patch: { flip: !items[0].clip.flip } });
     },
@@ -281,11 +293,45 @@ export const useStore = create<State>((set, get) => {
       get().dispatch({ type: "detachAudio", targets });
     },
 
+    ensureLevels: async () => {
+      const doc = get().open?.history.doc;
+      const music = doc?.tracks.find((t) => t.kind === "music");
+      if (!doc || !music?.clips.some((c) => c.duck)) return;
+      const jobs = speechClips(doc)
+        .map(({ media }) => media.path)
+        .filter((path) => !get().levels[path] && !get().open?.missing.includes(path))
+        .map((path) => {
+          let job = pendingLevels.get(path);
+          if (!job) {
+            job = api
+              .audioLevels(path)
+              .then((values) => set({ levels: { ...get().levels, [path]: values } }))
+              .catch((e) => get().fail(`Suara tidak bisa dianalisis: ${e}`))
+              .finally(() => pendingLevels.delete(path));
+            pendingLevels.set(path, job);
+          }
+          return job;
+        });
+      await Promise.all(jobs);
+    },
+
+    addText: (style, y) => {
+      const id = uid();
+      get().dispatch({ type: "addText", clipId: id, time: get().time, text: style, y });
+      set({ selected: [id], playing: false });
+    },
+    addLayer: (mediaId) => {
+      const id = uid();
+      get().dispatch({ type: "addLayer", clipId: id, mediaId, time: get().time });
+      set({ selected: [id] });
+    },
+
     relink: async (mediaId, path) => {
       const { open } = get();
       const old = open?.history.doc.media.find((m) => m.id === mediaId);
       if (!open || !old) return;
       const info = await api.probeMedia(path);
+      if (info.kind !== old.kind) throw new Error(`${info.name} bukan jenis file yang sama dengan ${old.name}.`);
       const needed = Math.max(
         0,
         ...open.history.doc.tracks
@@ -293,7 +339,7 @@ export const useStore = create<State>((set, get) => {
           .filter((c) => c.mediaId === mediaId)
           .map((c) => c.in + (c.freeze ? 0 : c.duration * c.speed)),
       );
-      if (info.duration + 0.05 < needed) {
+      if (info.kind !== "image" && info.duration + 0.05 < needed) {
         throw new Error(`${info.name} lebih pendek daripada bagian yang dipakai di timeline.`);
       }
       await api.allowFiles([info.path]);
@@ -340,7 +386,7 @@ export const useStore = create<State>((set, get) => {
       const doc = get().open!.history.doc;
       media.filter((m) => doc.media.some((d) => d.id === m.id)).forEach((m) => prepare(dir, m));
       // Timeline kosong: langsung taruh video pertama supaya preview terisi.
-      const first = doc.media.find((m) => media.some((n) => n.id === m.id));
+      const first = doc.media.find((m) => m.kind === "video" && media.some((n) => n.id === m.id));
       if (first && videoTrack(doc).clips.length === 0) {
         get().dispatch({ type: "addClip", clipId: crypto.randomUUID(), mediaId: first.id });
       }

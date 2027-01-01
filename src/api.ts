@@ -16,6 +16,7 @@ export const api = {
     invoke<string>("make_thumbnail", { dir, mediaId, path, duration }),
   makeProxy: (dir: string, mediaId: string, path: string) =>
     invoke<string>("make_proxy", { dir, mediaId, path }),
+  audioLevels: (path: string) => invoke<number[]>("audio_levels", { path }),
   startExport: (plan: RenderPlan) => invoke<{ size: number; encoder: string }>("start_export", { plan }),
   cancelExport: () => invoke<void>("cancel_export"),
   fileExists: (path: string) => invoke<boolean>("file_exists", { path }),

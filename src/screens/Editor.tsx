@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon";
 import type { IconName } from "../components/Icon";
 import { MediaPanel } from "../components/MediaPanel";
 import { Preview } from "../components/Preview";
+import { TextPanel } from "../components/TextPanel";
 import { Timeline } from "../components/Timeline";
 import { Inspector } from "../components/Inspector";
 import { pickRelink } from "../relink";
@@ -13,7 +14,6 @@ import { useStore } from "../state/store";
 import { SettingsScreen } from "./Settings";
 
 const LATER: [IconName, string, number][] = [
-  ["text", "Teks", 3],
   ["caption", "Caption", 4],
   ["voice", "Suara", 6],
   ["audio", "Audio", 8],
@@ -26,7 +26,7 @@ export function Editor() {
   const project = useStore((s) => s.open)!;
   const save = useStore((s) => s.save);
   const { undo, redo, closeProject } = useStore.getState();
-  const [page, setPage] = useState<"media" | "settings">("media");
+  const [page, setPage] = useState<"media" | "text" | "settings">("media");
   const { past, future, doc } = project.history;
   const job = useExport((s) => s.job);
   const missing = doc.media.filter((m) => project.missing.includes(m.path));
@@ -63,6 +63,9 @@ export function Editor() {
           <button aria-current={page === "media"} onClick={() => setPage("media")}>
             <Icon name="media" size={20} /><span>Media</span>
           </button>
+          <button aria-current={page === "text"} onClick={() => setPage("text")}>
+            <Icon name="text" size={20} /><span>Teks</span>
+          </button>
           {LATER.map(([icon, label, stage]) => (
             <button key={icon} disabled title={`Tersedia di tahap ${stage}`}>
               <Icon name={icon} size={20} /><span>{label}</span>
@@ -77,13 +80,13 @@ export function Editor() {
           <SettingsScreen />
         ) : (
           <>
-            <MediaPanel />
+            {page === "text" ? <TextPanel /> : <MediaPanel />}
             <Preview />
             <Inspector />
           </>
         )}
       </div>
-      {page === "media" && <Timeline />}
+      {page !== "settings" && <Timeline />}
     </div>
   );
 }

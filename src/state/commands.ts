@@ -1,13 +1,15 @@
 // Semua aksi edit lewat sini. Perintah berupa data biasa supaya tombol dan
 // asisten AI (tahap 10) memakai jalur yang sama.
-import type { Clip, ClipProps, Doc, Media, Ratio, Track, TrackKind } from "../types";
+import type { Clip, ClipProps, Doc, Media, Ratio, TextStyle, Track, TrackKind } from "../types";
 
 export type Command =
   | { type: "addMedia"; media: Media[] }
   | { type: "relinkMedia"; media: Media }
   | { type: "addClip"; clipId: string; mediaId: string }
+  | { type: "addLayer"; clipId: string; mediaId: string; time: number }
+  | { type: "addText"; clipId: string; time: number; text: TextStyle; y: number }
   | { type: "moveClip"; clipId: string; toIndex: number }
-  | { type: "moveAudio"; clipId: string; start: number }
+  | { type: "moveLayer"; clipId: string; start: number }
   | { type: "split"; time: number; targets: { clipId: string; newId: string }[] }
   | { type: "trim"; clipId: string; edge: "start" | "end"; time: number }
   | { type: "remove"; clipIds: string[] }
@@ -26,6 +28,8 @@ export const MIN_SPEED = 0.25;
 export const MAX_SPEED = 4;
 /** Potongan terpendek: sekitar satu frame. */
 export const MIN_CLIP = 1 / 30;
+/** Lama bawaan gambar dan teks. */
+export const STILL_SECONDS = 4;
 
 export const defaultProps = (): ClipProps => ({
   volume: 1,
@@ -40,6 +44,7 @@ export const defaultProps = (): ClipProps => ({
   crop: { left: 0, top: 0, right: 0, bottom: 0 },
   background: "color",
   color: "#000000",
+  duck: true,
 });
 
 export const newClip = (id: string, mediaId: string, duration: number): Clip => ({
@@ -70,6 +75,7 @@ export function emptyDoc(ratio: Ratio): Doc {
 export function normalizeDoc(doc: Doc): Doc {
   return {
     ...doc,
+    media: doc.media.map((m) => ({ ...m, kind: m.kind ?? "video" })),
     tracks: TRACK_KINDS.map((kind) => {
       const track = doc.tracks.find((t) => t.kind === kind) ?? emptyTrack(kind);
       return {
@@ -82,8 +88,12 @@ export function normalizeDoc(doc: Doc): Doc {
 
 export const videoTrack = (doc: Doc): Track => doc.tracks.find((t) => t.kind === "video")!;
 
-export const docDuration = (doc: Doc): number =>
-  Math.max(0, ...doc.tracks.flatMap((t) => t.clips.map((c) => c.start + c.duration)));
+/** Lama hasil. Musik tidak memperpanjang video; kelebihannya dipotong. */
+export function docDuration(doc: Doc): number {
+  const ends = (tracks: Track[]) => tracks.flatMap((t) => t.clips.map((c) => c.start + c.duration));
+  const others = ends(doc.tracks.filter((t) => t.kind !== "music"));
+  return Math.max(0, ...(others.length ? others : ends(doc.tracks)));
+}
 
 /** Klip di track video selalu rapat: posisi mulai dihitung dari urutan. */
 function pack(clips: Clip[]): Clip[] {
@@ -177,9 +187,35 @@ export function applyCommand(doc: Doc, cmd: Command): Doc {
     case "addClip": {
       const source = media(cmd.mediaId);
       if (!source) return doc;
+      if (source.kind !== "video") return doc;
       return editTracks(doc, (clips, t) =>
         t.kind === "video" ? [...clips, newClip(cmd.clipId, source.id, source.duration)] : clips,
       );
+    }
+    case "addLayer": {
+      const source = media(cmd.mediaId);
+      if (!source) return doc;
+      const still = source.kind === "image";
+      const clip: Clip = {
+        ...newClip(cmd.clipId, source.id, still ? STILL_SECONDS : source.duration),
+        start: Math.max(0, cmd.time),
+        freeze: still,
+        // B-roll video dibisukan dulu; gambar tidak memenuhi bingkai.
+        muted: source.kind === "video",
+        zoom: still ? 0.6 : 1,
+      };
+      const kind: TrackKind = source.kind === "audio" ? "music" : "overlay";
+      return editTracks(doc, (clips, t) => (t.kind === kind ? [...clips, clip] : clips));
+    }
+    case "addText": {
+      const clip: Clip = {
+        ...newClip(cmd.clipId, "", STILL_SECONDS),
+        start: Math.max(0, cmd.time),
+        freeze: true,
+        y: cmd.y,
+        text: cmd.text,
+      };
+      return editTracks(doc, (clips, t) => (t.kind === "overlay" ? [...clips, clip] : clips));
     }
     case "moveClip":
       return editTracks(doc, (clips, t) => {
@@ -190,7 +226,7 @@ export function applyCommand(doc: Doc, cmd: Command): Doc {
         out.splice(to, 0, ...out.splice(from, 1));
         return out;
       });
-    case "moveAudio":
+    case "moveLayer":
       return editTracks(doc, (clips, t) =>
         t.kind === "video"
           ? clips
@@ -231,7 +267,7 @@ export function applyCommand(doc: Doc, cmd: Command): Doc {
     case "paste":
       return editTracks(doc, (clips, track) => {
         const added = cmd.items
-          .filter((i) => i.kind === track.kind && media(i.clip.mediaId))
+          .filter((i) => i.kind === track.kind && (i.clip.text || media(i.clip.mediaId)))
           .map((i) => i.clip);
         return added.length ? insertAt(track, clips, added, cmd.time) : clips;
       });

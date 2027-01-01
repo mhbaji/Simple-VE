@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager};
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaInfo {
+    kind: &'static str,
     name: String,
     path: String,
     duration: f64,
@@ -57,49 +58,81 @@ fn needs_proxy(ext: &str, vcodec: &str, pix_fmt: &str, acodec: Option<&str>) -> 
     !(matches!(ext, "mp4" | "mov" | "webm") && video_ok && audio_ok)
 }
 
+fn kind_of(ext: &str) -> Option<&'static str> {
+    match ext {
+        "mp4" | "mov" | "webm" => Some("video"),
+        "png" | "jpg" | "jpeg" | "webp" => Some("image"),
+        "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" => Some("audio"),
+        _ => None,
+    }
+}
+
 fn parse_probe(path: &str, json: &Value) -> Result<MediaInfo, String> {
     let file = Path::new(path);
     let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let ext = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let kind = kind_of(&ext).ok_or_else(|| format!("{name}: jenis file tidak didukung"))?;
     let streams = json["streams"].as_array().cloned().unwrap_or_default();
+    // Sampul album di file audio bukan video.
     let video = streams
         .iter()
-        .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1)
-        .ok_or_else(|| format!("{name}: tidak berisi video"))?;
+        .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1);
     let audio = streams.iter().find(|s| s["codec_type"] == "audio");
-    let duration: f64 = json["format"]["duration"]
-        .as_str()
-        .and_then(|d| d.parse().ok())
-        .filter(|d| *d > 0.0)
-        .ok_or_else(|| format!("{name}: durasi tidak terbaca"))?;
-    let (mut width, mut height) = (
-        video["width"].as_u64().unwrap_or(0),
-        video["height"].as_u64().unwrap_or(0),
-    );
-    let rotated = video["side_data_list"]
-        .as_array()
+    let acodec = audio.and_then(|a| a["codec_name"].as_str());
+
+    let duration = if kind == "image" {
+        0.0
+    } else {
+        json["format"]["duration"]
+            .as_str()
+            .and_then(|d| d.parse().ok())
+            .filter(|d: &f64| *d > 0.0)
+            .ok_or_else(|| format!("{name}: durasi tidak terbaca"))?
+    };
+    let mut info = MediaInfo {
+        kind,
+        duration,
+        width: 0,
+        height: 0,
+        fps: 0.0,
+        has_audio: kind != "image" && audio.is_some(),
+        needs_proxy: false,
+        heavy: false,
+        path: path.to_string(),
+        name: name.clone(),
+    };
+    if kind == "audio" {
+        let playable = acodec
+            .is_some_and(|c| matches!(c, "mp3" | "aac" | "flac" | "vorbis" | "opus") || c.starts_with("pcm_"));
+        return if playable {
+            Ok(info)
+        } else {
+            Err(format!("{name}: format audio tidak didukung"))
+        };
+    }
+
+    let video = video.ok_or_else(|| format!("{name}: tidak berisi gambar"))?;
+    info.width = video["width"].as_u64().unwrap_or(0);
+    info.height = video["height"].as_u64().unwrap_or(0);
+    let rotated = [&video["side_data_list"], &json["frames"][0]["side_data_list"]]
         .into_iter()
+        .filter_map(Value::as_array)
         .flatten()
         .any(|d| d["rotation"].as_i64().is_some_and(|r| r.abs() % 180 == 90));
     if rotated {
-        std::mem::swap(&mut width, &mut height);
+        std::mem::swap(&mut info.width, &mut info.height);
     }
-    let ext = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-    Ok(MediaInfo {
-        duration,
-        width,
-        height,
-        fps: ratio(video["avg_frame_rate"].as_str().unwrap_or("")),
-        has_audio: audio.is_some(),
-        needs_proxy: needs_proxy(
+    if kind == "video" {
+        info.fps = ratio(video["avg_frame_rate"].as_str().unwrap_or(""));
+        info.needs_proxy = needs_proxy(
             &ext,
             video["codec_name"].as_str().unwrap_or(""),
             video["pix_fmt"].as_str().unwrap_or(""),
-            audio.and_then(|a| a["codec_name"].as_str()),
-        ),
-        heavy: width.max(height) > 1920,
-        path: path.to_string(),
-        name,
-    })
+            acodec,
+        );
+        info.heavy = info.width.max(info.height) > 1920;
+    }
+    Ok(info)
 }
 
 async fn blocking<T: Send + 'static>(
@@ -114,11 +147,18 @@ async fn blocking<T: Send + 'static>(
 pub async fn probe_media(path: String) -> Result<MediaInfo, String> {
     blocking(move || {
         let mut cmd = tool("ffprobe");
-        cmd.args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
-            .arg(&path);
+        cmd.args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"]);
+        // Orientasi EXIF foto hanya terlihat di data frame.
+        if Path::new(&path)
+            .extension()
+            .is_some_and(|e| kind_of(&e.to_string_lossy().to_lowercase()) == Some("image"))
+        {
+            cmd.args(["-show_frames", "-read_intervals", "%+#1"]);
+        }
+        cmd.arg(&path);
         let out = run(cmd).map_err(|_| {
             let name = Path::new(&path).file_name().unwrap_or_default().to_string_lossy().into_owned();
-            format!("{name}: tidak bisa dibaca sebagai video")
+            format!("{name}: file tidak bisa dibaca")
         })?;
         parse_probe(&path, &serde_json::from_slice(&out).map_err(|e| e.to_string())?)
     })
@@ -156,6 +196,32 @@ pub async fn make_thumbnail(
     .await?;
     app.asset_protocol_scope().allow_file(&out).map_err(|e| e.to_string())?;
     Ok(out)
+}
+
+/// Tingkat suara (dBFS) tiap 50 ms, untuk mengecilkan musik saat ada suara.
+#[tauri::command]
+pub async fn audio_levels(path: String) -> Result<Vec<f32>, String> {
+    blocking(move || {
+        let mut cmd = tool("ffmpeg");
+        cmd.args(["-v", "error", "-i"])
+            .arg(&path)
+            .args(["-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]);
+        Ok(levels(&run(cmd)?))
+    })
+    .await
+}
+
+fn levels(pcm: &[u8]) -> Vec<f32> {
+    pcm.chunks(800) // 400 sampel 16-bit = 50 ms
+        .map(|chunk| {
+            let sum: f64 = chunk
+                .chunks_exact(2)
+                .map(|b| (i16::from_le_bytes([b[0], b[1]]) as f64 / 32768.0).powi(2))
+                .sum();
+            let rms = (sum / (chunk.len() / 2).max(1) as f64).sqrt();
+            (20.0 * rms.max(1e-5).log10()) as f32
+        })
+        .collect()
 }
 
 fn encode_proxy(input: &str, out: &Path, encoder: &[&str]) -> Result<(), String> {
@@ -207,6 +273,35 @@ mod tests {
         assert!(needs_proxy("mp4", "hevc", "yuv420p", Some("aac")));
         assert!(needs_proxy("mp4", "h264", "yuv420p10le", Some("aac")));
         assert!(needs_proxy("mov", "h264", "yuv420p", Some("pcm_s16le")));
+    }
+
+    #[test]
+    fn foto_miring_dan_sampul_album() {
+        let photo = serde_json::json!({
+            "format": {},
+            "streams": [{ "codec_type": "video", "width": 400, "height": 200 }],
+            "frames": [{ "side_data_list": [{ "rotation": -90 }] }]
+        });
+        let info = parse_probe("a.JPG", &photo).unwrap();
+        assert_eq!((info.kind, info.width, info.height, info.has_audio), ("image", 200, 400, false));
+
+        let song = serde_json::json!({
+            "format": { "duration": "3.0" },
+            "streams": [
+                { "codec_type": "audio", "codec_name": "mp3" },
+                { "codec_type": "video", "disposition": { "attached_pic": 1 } }
+            ]
+        });
+        let info = parse_probe("a.mp3", &song).unwrap();
+        assert_eq!((info.kind, info.width), ("audio", 0));
+    }
+
+    #[test]
+    fn tingkat_suara_per_50ms() {
+        let loud: Vec<u8> = std::iter::repeat_n(16384i16.to_le_bytes(), 400).flatten().collect();
+        let out = levels(&[loud, vec![0; 800]].concat());
+        assert_eq!(out.len(), 2);
+        assert!((out[0] + 6.02).abs() < 0.1 && out[1] < -90.0);
     }
 
     #[test]

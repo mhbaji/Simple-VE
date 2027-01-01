@@ -20,6 +20,21 @@ const LABELS: Record<TrackKind, string> = {
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 const LABEL_WIDTH = 158;
 
+/** Klip yang bertumpuk waktunya diletakkan di baris terpisah. */
+function lanes(clips: Clip[]) {
+  const ends: number[] = [];
+  const row = new Map<string, number>();
+  for (const clip of [...clips].sort((a, b) => a.start - b.start)) {
+    let i = ends.findIndex((end) => end <= clip.start + 1e-6);
+    if (i === -1) i = ends.length;
+    ends[i] = clip.start + clip.duration;
+    row.set(clip.id, i);
+  }
+  return { row, count: Math.max(1, ends.length) };
+}
+
+const LANE_HEIGHT = 28;
+
 /** Ikuti penunjuk sampai dilepas. */
 function drag(onMove: (x: number) => void, onUp: (x: number) => void) {
   const move = (e: globalThis.PointerEvent) => onMove(e.clientX);
@@ -100,7 +115,7 @@ export function Timeline() {
           return;
         }
         if (track.kind !== "video") {
-          dispatch({ type: "moveAudio", clipId: clip.id, start: moved(x) });
+          dispatch({ type: "moveLayer", clipId: clip.id, start: moved(x) });
           return;
         }
         // Urutan baru ditentukan oleh posisi tengah klip yang digeser.
@@ -171,8 +186,11 @@ export function Timeline() {
               ))}
             </div>
           </div>
-          {doc.tracks.map((track) => (
-            <div key={track.id} className={`row ${track.kind}`}>
+          {doc.tracks.map((track) => {
+            const stacked = track.kind === "video" ? null : lanes(track.clips);
+            return (
+            <div key={track.id} className={`row ${track.kind}`}
+              style={stacked && stacked.count > 1 ? { height: stacked.count * LANE_HEIGHT } : undefined}>
               <div className="track-label">
                 <span>{LABELS[track.kind]}</span>
                 {(
@@ -192,17 +210,20 @@ export function Timeline() {
               <div className={`lane ${track.hidden ? "off" : ""}`} style={{ width }}
                 onPointerDown={(e) => { useStore.setState({ selected: [] }); scrub(e); }}>
                 {track.clips.map((clip) => {
-                  const name = doc.media.find((m) => m.id === clip.mediaId)?.name;
+                  const name = clip.text?.content ?? doc.media.find((m) => m.id === clip.mediaId)?.name;
+                  const lane = stacked && stacked.count > 1
+                    ? { top: stacked.row.get(clip.id)! * LANE_HEIGHT + 2, bottom: "auto", height: LANE_HEIGHT - 4 }
+                    : undefined;
                   const shown = ghost?.id === clip.id ? ghost : null;
                   const marks = [
-                    clip.freeze && "❄",
+                    track.kind === "video" && clip.freeze && "❄",
                     clip.speed !== 1 && `${+clip.speed.toFixed(2)}x`,
                     !clip.freeze && clip.muted && "bisu",
                   ].filter(Boolean).join(" ");
                   return (
                     <div key={clip.id} title={name}
                       className={`clip ${selected.includes(clip.id) ? "selected" : ""} ${shown ? "moving" : ""}`}
-                      style={{ left: shown?.left ?? clip.start * zoom, width: Math.max(2, (shown?.width ?? clip.duration * zoom) - 2) }}
+                      style={{ ...lane, left: shown?.left ?? clip.start * zoom, width: Math.max(2, (shown?.width ?? clip.duration * zoom) - 2) }}
                       onPointerDown={(e) => grab(e, track, clip)}>
                       {marks && <b>{marks}</b>}
                       {name}
@@ -215,7 +236,8 @@ export function Timeline() {
                 })}
               </div>
             </div>
-          ))}
+            );
+          })}
           <div className="playhead" style={{ left: LABEL_WIDTH + time * zoom }} />
         </div>
       </div>

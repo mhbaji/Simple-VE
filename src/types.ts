@@ -1,8 +1,23 @@
 export type Ratio = "9:16" | "16:9";
 export type TrackKind = "overlay" | "video" | "audio" | "caption" | "voiceover" | "music" | "sfx";
 
+export type MediaKind = "video" | "image" | "audio";
+
+export interface TextStyle {
+  content: string;
+  font: string;
+  /** Tinggi huruf: size/500 dari sisi pendek bingkai. */
+  size: number;
+  color: string;
+  bold: boolean;
+  shadow: boolean;
+  background: boolean;
+  backgroundColor: string;
+}
+
 export interface Media {
   id: string;
+  kind: MediaKind;
   name: string;
   path: string;
   duration: number;
@@ -37,6 +52,10 @@ export interface ClipProps {
   crop: Crop;
   background: "color" | "blur";
   color: string; // #rrggbb
+  /** Musik mengecil saat ada suara bicara. */
+  duck: boolean;
+  /** Hanya untuk klip teks (tanpa media). */
+  text?: TextStyle;
 }
 
 export interface Clip extends ClipProps {
@@ -49,7 +68,7 @@ export interface Clip extends ClipProps {
   /** Lama di timeline (detik). Panjang yang dipakai dari file = duration * speed. */
   duration: number;
   speed: number;
-  /** Freeze frame: gambar di titik `in` ditahan selama `duration`. */
+  /** Gambar diam (freeze frame, gambar, teks): panjangnya bebas dan tanpa suara. */
   freeze: boolean;
 }
 
