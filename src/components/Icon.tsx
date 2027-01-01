@@ -16,6 +16,12 @@ const PATHS = {
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   sound: "M4 9v6h4l5 4V5L8 9z M17 9a4 4 0 0 1 0 6",
   lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3",
+  split: "M6 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M6 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M8.5 8.5L20 19 M8.5 15.5L20 5",
+  copy: "M9 9h11v11H9z M5 15H4V4h11v1",
+  trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
+  magnet: "M6 4v8a6 6 0 0 0 12 0V4 M6 8h4 M14 8h4",
+  freeze: "M12 3v18 M4 7.5l16 9 M4 16.5l16-9",
+  flip: "M12 3v18 M8 7l-5 5 5 5z M16 7l5 5-5 5z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

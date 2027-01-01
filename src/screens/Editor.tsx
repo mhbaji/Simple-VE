@@ -4,7 +4,11 @@ import type { IconName } from "../components/Icon";
 import { MediaPanel } from "../components/MediaPanel";
 import { Preview } from "../components/Preview";
 import { Timeline } from "../components/Timeline";
-import { timecode } from "../format";
+import { Inspector } from "../components/Inspector";
+import { pickRelink } from "../relink";
+import { useShortcuts } from "../shortcuts";
+import { docDuration } from "../state/commands";
+import { useExport } from "../state/export";
 import { useStore } from "../state/store";
 import { SettingsScreen } from "./Settings";
 
@@ -18,34 +22,15 @@ const LATER: [IconName, string, number][] = [
 
 const SAVE_TEXT = { tersimpan: "tersimpan otomatis", menyimpan: "menyimpan…", gagal: "gagal menyimpan" };
 
-function ClipInfo() {
-  const doc = useStore((s) => s.open)!.history.doc;
-  const selected = useStore((s) => s.selected);
-  const clip = doc.tracks.flatMap((t) => t.clips).find((c) => c.id === selected);
-  const media = clip && doc.media.find((m) => m.id === clip.mediaId);
-  if (!clip || !media) {
-    return <aside className="inspector"><p className="muted">Pilih klip di timeline.</p></aside>;
-  }
-  return (
-    <aside className="inspector">
-      <h2>Klip: {media.name}</h2>
-      <dl>
-        <dt>Mulai</dt><dd>{timecode(clip.start)}</dd>
-        <dt>Durasi</dt><dd>{timecode(clip.duration)}</dd>
-        <dt>Ukuran</dt><dd>{media.width} × {media.height}</dd>
-        <dt>FPS</dt><dd>{media.fps ? media.fps.toFixed(2) : "-"}</dd>
-        <dt>Audio</dt><dd>{media.hasAudio ? "ada" : "tidak ada"}</dd>
-      </dl>
-    </aside>
-  );
-}
-
 export function Editor() {
   const project = useStore((s) => s.open)!;
   const save = useStore((s) => s.save);
   const { undo, redo, closeProject } = useStore.getState();
   const [page, setPage] = useState<"media" | "settings">("media");
-  const { past, future } = project.history;
+  const { past, future, doc } = project.history;
+  const job = useExport((s) => s.job);
+  const missing = doc.media.filter((m) => project.missing.includes(m.path));
+  useShortcuts();
 
   return (
     <div className="editor">
@@ -62,8 +47,17 @@ export function Editor() {
         <button className="icon" aria-label="Redo" title="Redo" disabled={!future.length} onClick={redo}>
           <Icon name="redo" />
         </button>
-        <button className="primary" disabled title="Tersedia di tahap 2">Ekspor</button>
+        <button className="primary" disabled={!job && !docDuration(doc)}
+          onClick={() => { useStore.setState({ playing: false }); useExport.getState().show(); }}>
+          {job?.status === "running" ? `Merender ${Math.floor(job.percent)}%` : "Ekspor"}
+        </button>
       </header>
+      {missing.length > 0 && (
+        <div className="missing-bar">
+          <span>{missing.length} file video tidak ditemukan: {missing[0].name}</span>
+          <button onClick={() => pickRelink(missing[0])}>Hubungkan ulang</button>
+        </div>
+      )}
       <div className="editor-body">
         <nav aria-label="Menu utama">
           <button aria-current={page === "media"} onClick={() => setPage("media")}>
@@ -85,7 +79,7 @@ export function Editor() {
           <>
             <MediaPanel />
             <Preview />
-            <ClipInfo />
+            <Inspector />
           </>
         )}
       </div>

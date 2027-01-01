@@ -12,6 +12,7 @@ pub struct Settings {
     pub use_proxy: bool,
     pub default_ratio: String,
     pub grid_size: u32,
+    pub output_dir: String,
 }
 
 impl Default for Settings {
@@ -23,6 +24,7 @@ impl Default for Settings {
             use_proxy: true,
             default_ratio: "9:16".into(),
             grid_size: 8,
+            output_dir: String::new(),
         }
     }
 }
@@ -62,6 +64,7 @@ pub fn load(app: &AppHandle) -> Result<Settings, String> {
     fill(&mut settings.projects_dir, "projects");
     fill(&mut settings.library_dir, "library");
     fill(&mut settings.models_dir, "models");
+    fill(&mut settings.output_dir, "hasil");
     Ok(settings)
 }
 

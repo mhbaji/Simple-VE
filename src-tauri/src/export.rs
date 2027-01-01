@@ -1,0 +1,494 @@
+//! Ekspor: tiap potongan dirender ke file sementara dengan jumlah frame dan
+//! sampel audio yang persis, lalu disambung. Video tidak di-encode dua kali.
+
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::media::tool;
+
+const SAMPLE_RATE: u64 = 48_000;
+const CANCELLED: &str = "Dibatalkan";
+
+#[derive(Default)]
+pub struct ExportState {
+    running: AtomicBool,
+    cancel: AtomicBool,
+    child: Mutex<Option<Child>>,
+}
+
+#[derive(Deserialize, Clone, Default)]
+pub struct Crop {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Piece {
+    path: String,
+    from: f64,
+    length: f64,
+    speed: f64,
+    volume: f64,
+    has_audio: bool,
+    fade_in: f64,
+    fade_out: f64,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct Segment {
+    #[serde(flatten)]
+    piece: Piece,
+    frames: u64,
+    freeze: bool,
+    rotate: u32,
+    flip: bool,
+    crop: Crop,
+    width: u32,
+    height: u32,
+    x: i64,
+    y: i64,
+    blur: bool,
+    color: String,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(untagged)]
+pub enum Part {
+    Clip(Box<Segment>),
+    Blank { frames: u64 },
+}
+
+impl Part {
+    fn frames(&self) -> u64 {
+        match self {
+            Part::Clip(s) => s.frames,
+            Part::Blank { frames } => *frames,
+        }
+    }
+}
+
+#[derive(Deserialize, Clone)]
+pub struct AudioPiece {
+    #[serde(flatten)]
+    piece: Piece,
+    delay: u64,
+    samples: u64,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    output: String,
+    encoder: String,
+    video_kbps: u32,
+    audio_kbps: u32,
+    fps: u32,
+    width: u32,
+    height: u32,
+    frames: u64,
+    segments: Vec<Part>,
+    audio: Vec<AudioPiece>,
+}
+
+#[derive(Serialize, Clone)]
+struct Progress {
+    percent: f64,
+    stage: u8,
+    encoder: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct Done {
+    size: u64,
+    encoder: &'static str,
+}
+
+fn color(text: &str) -> String {
+    let hex = text.trim_start_matches('#');
+    if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        format!("0x{hex}")
+    } else {
+        "0x000000".into()
+    }
+}
+
+/// Filter audio satu potongan, panjangnya tepat `samples`.
+fn audio_chain(p: &Piece, samples: u64) -> String {
+    let mut f = format!("aresample={SAMPLE_RATE}:first_pts=0");
+    // atempo menjaga nada suara; satu filter paling lambat 0,5x.
+    let mut speed = p.speed;
+    while speed < 0.5 {
+        f += ",atempo=0.5";
+        speed /= 0.5;
+    }
+    if (speed - 1.0).abs() > 1e-6 {
+        f += &format!(",atempo={speed:.6}");
+    }
+    f += &format!(
+        ",volume={:.4},aformat=sample_fmts=s16:channel_layouts=stereo,apad,atrim=end_sample={samples},asetpts=N/SR/TB",
+        p.volume
+    );
+    let seconds = samples as f64 / SAMPLE_RATE as f64;
+    if p.fade_in > 0.0 {
+        f += &format!(",afade=t=in:st=0:d={:.4}", p.fade_in);
+    }
+    if p.fade_out > 0.0 {
+        f += &format!(",afade=t=out:st={:.4}:d={:.4}", (seconds - p.fade_out).max(0.0), p.fade_out);
+    }
+    f
+}
+
+fn video_graph(s: &Segment, plan: &Plan) -> String {
+    let fps = plan.fps;
+    let (fw, fh) = (plan.width, plan.height);
+    let mut pre = String::new();
+    if s.freeze {
+        pre += "trim=end_frame=1,";
+    }
+    pre += &format!("setpts=PTS/{:.6},fps={fps}:start_time=0", s.piece.speed);
+    pre += match s.rotate {
+        90 => ",transpose=1",
+        180 => ",hflip,vflip",
+        270 => ",transpose=2",
+        _ => "",
+    };
+    if s.flip {
+        pre += ",hflip";
+    }
+    let c = &s.crop;
+    pre += &format!(
+        ",crop=w=iw*{:.6}:h=ih*{:.6}:x=iw*{:.6}:y=ih*{:.6}",
+        1.0 - c.left - c.right,
+        1.0 - c.top - c.bottom,
+        c.left,
+        c.top
+    );
+    let fg = format!("scale={}:{},setsar=1", s.width, s.height);
+    let mut graph = if s.blur {
+        // Sama dengan preview: gambar diperbesar menutupi bingkai lalu diburamkan 3% lebar.
+        format!(
+            "[0:v:0]{pre},split=2[a][b];[a]{fg}[fg];[b]scale={fw}:{fh}:force_original_aspect_ratio=increase,crop={fw}:{fh},gblur=sigma={:.2},setsar=1[bg];",
+            fw as f64 * 0.03
+        )
+    } else {
+        format!(
+            "color=c={}:s={fw}x{fh}:r={fps}[bg];[0:v:0]{pre},{fg}[fg];",
+            color(&s.color)
+        )
+    };
+    graph += &format!(
+        "[bg][fg]overlay=x={}:y={},tpad=stop=-1:stop_mode=clone,trim=end_frame={},setpts=N/({fps}*TB)",
+        s.x, s.y, s.frames
+    );
+    let seconds = s.frames as f64 / fps as f64;
+    if s.piece.fade_in > 0.0 {
+        graph += &format!(",fade=t=in:st=0:d={:.4}", s.piece.fade_in);
+    }
+    if s.piece.fade_out > 0.0 {
+        graph += &format!(
+            ",fade=t=out:st={:.4}:d={:.4}",
+            (seconds - s.piece.fade_out).max(0.0),
+            s.piece.fade_out
+        );
+    }
+    graph + ",format=yuv420p[v]"
+}
+
+fn encoder_args(cmd: &mut Command, plan: &Plan, nvenc: bool) {
+    let rate = plan.video_kbps;
+    if nvenc {
+        cmd.args(["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr"]);
+    } else {
+        cmd.args(["-c:v", "libx264", "-preset", "medium"]);
+    }
+    cmd.args(["-b:v", &format!("{rate}k")])
+        .args(["-maxrate", &format!("{}k", rate * 3 / 2)])
+        .args(["-bufsize", &format!("{}k", rate * 2)])
+        // tanpa B-frame supaya sambungan antar potongan rapi
+        .args(["-bf", "0", "-profile:v", "high", "-pix_fmt", "yuv420p"]);
+}
+
+fn segment_command(part: &Part, plan: &Plan, nvenc: bool, out: &Path) -> Command {
+    let mut cmd = tool("ffmpeg");
+    cmd.args(["-v", "error", "-y"]);
+    let samples = part.frames() * SAMPLE_RATE / plan.fps as u64;
+    let silence = format!("anullsrc=r={SAMPLE_RATE}:cl=stereo");
+    let graph = match part {
+        Part::Blank { .. } => {
+            let black = format!("color=c=black:s={}x{}:r={}", plan.width, plan.height, plan.fps);
+            cmd.args(["-f", "lavfi", "-i", &black, "-f", "lavfi", "-i", &silence]);
+            format!("[0:v]format=yuv420p[v];[1:a]atrim=end_sample={samples}[a]")
+        }
+        Part::Clip(s) => {
+            let p = &s.piece;
+            cmd.args(["-ss", &format!("{:.6}", p.from), "-t", &format!("{:.6}", p.length + 0.5), "-i"])
+                .arg(&p.path);
+            let audio = if p.has_audio && p.volume > 0.0 {
+                format!("[0:a:0]{}[a]", audio_chain(p, samples))
+            } else {
+                cmd.args(["-f", "lavfi", "-i", &silence]);
+                format!("[1:a]atrim=end_sample={samples}[a]")
+            };
+            format!("{};{audio}", video_graph(s, plan))
+        }
+    };
+    cmd.args(["-filter_complex", &graph, "-map", "[v]", "-map", "[a]"])
+        .args(["-frames:v", &part.frames().to_string()]);
+    encoder_args(&mut cmd, plan, nvenc);
+    cmd.args(["-c:a", "pcm_s16le", "-video_track_timescale", "90000"]).arg(out);
+    cmd
+}
+
+/// Jalankan FFmpeg, laporkan jumlah frame yang selesai, dan bisa dibatalkan.
+fn run(state: &ExportState, mut cmd: Command, mut on_frame: impl FnMut(u64)) -> Result<(), String> {
+    cmd.args(["-progress", "pipe:1", "-nostats"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("FFmpeg tidak bisa dijalankan: {e}"))?;
+    let stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let errors = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+    *state.child.lock().unwrap() = Some(child);
+    // Pembatalan bisa datang tepat sebelum proses disimpan.
+    if state.cancel.load(Ordering::SeqCst) {
+        kill(state);
+    }
+    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        if let Some(n) = line.strip_prefix("frame=").and_then(|n| n.trim().parse().ok()) {
+            on_frame(n);
+        }
+    }
+    let status = state.child.lock().unwrap().take().unwrap().wait();
+    if state.cancel.load(Ordering::SeqCst) {
+        return Err(CANCELLED.into());
+    }
+    let text = errors.join().unwrap_or_default();
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        _ => Err(text.lines().last().unwrap_or("FFmpeg gagal").to_string()),
+    }
+}
+
+fn kill(state: &ExportState) {
+    if let Some(child) = state.child.lock().unwrap().as_mut() {
+        let _ = child.kill();
+    }
+}
+
+fn render(
+    state: &ExportState,
+    plan: &Plan,
+    work: &Path,
+    partial: &Path,
+    nvenc: bool,
+    report: &dyn Fn(f64, u8, &'static str),
+) -> Result<(), String> {
+    let encoder = if nvenc { "GPU" } else { "CPU" };
+    let total = plan.frames.max(1) as f64;
+    let mut done = 0;
+    let mut list = String::new();
+    report(0.0, 1, encoder);
+    for (i, part) in plan.segments.iter().enumerate() {
+        let name = format!("seg{i:05}.mov");
+        let cmd = segment_command(part, plan, nvenc, &work.join(&name));
+        run(state, cmd, |n| {
+            report((done + n.min(part.frames())) as f64 / total * 92.0, 2, encoder)
+        })?;
+        done += part.frames();
+        list += &format!("file '{name}'\n");
+    }
+    fs::write(work.join("list.txt"), list).map_err(|e| e.to_string())?;
+
+    report(92.0, 3, encoder);
+    let mut cmd = tool("ffmpeg");
+    cmd.args(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i"])
+        .arg(work.join("list.txt"));
+    let mut graph = String::new();
+    let mut inputs = String::from("[0:a]");
+    for (i, a) in plan.audio.iter().enumerate() {
+        cmd.args(["-ss", &format!("{:.6}", a.piece.from), "-t", &format!("{:.6}", a.piece.length), "-i"])
+            .arg(&a.piece.path);
+        graph += &format!(
+            "[{n}:a:0]{},adelay={}S:all=1[a{n}];",
+            audio_chain(&a.piece, a.samples),
+            a.delay,
+            n = i + 1
+        );
+        inputs += &format!("[a{}]", i + 1);
+    }
+    if plan.audio.is_empty() {
+        cmd.args(["-map", "0:v", "-map", "0:a"]);
+    } else {
+        graph += &format!(
+            "{inputs}amix=inputs={}:normalize=0:duration=first,alimiter=limit=0.98:level=disabled[a]",
+            plan.audio.len() + 1
+        );
+        // lewat file supaya baris perintah tidak terlalu panjang
+        fs::write(work.join("filter.txt"), graph).map_err(|e| e.to_string())?;
+        cmd.arg("-/filter_complex")
+            .arg(work.join("filter.txt"))
+            .args(["-map", "0:v", "-map", "[a]"]);
+    }
+    cmd.args(["-c:v", "copy", "-c:a", "aac", "-b:a", &format!("{}k", plan.audio_kbps)])
+        .args(["-ar", "48000", "-movflags", "+faststart", "-f", "mp4"])
+        .arg(partial);
+    run(state, cmd, |n| report(92.0 + (n as f64 / total).min(1.0) * 8.0, 3, encoder))
+}
+
+/// Ekspor tidak boleh menimpa video sumber.
+fn check(plan: &Plan) -> Result<(), String> {
+    let output = Path::new(&plan.output);
+    if !output.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")) {
+        return Err("Nama file hasil harus berakhiran .mp4".into());
+    }
+    if plan.frames == 0 {
+        return Err("Timeline masih kosong".into());
+    }
+    let target = fs::canonicalize(output).ok();
+    let sources = plan
+        .segments
+        .iter()
+        .filter_map(|p| match p {
+            Part::Clip(s) => Some(&s.piece.path),
+            Part::Blank { .. } => None,
+        })
+        .chain(plan.audio.iter().map(|a| &a.piece.path));
+    for source in sources {
+        let real = fs::canonicalize(source).map_err(|_| format!("File tidak ditemukan: {source}"))?;
+        if Some(&real) == target.as_ref() {
+            return Err("File hasil sama dengan video sumber. Pilih nama lain.".into());
+        }
+    }
+    Ok(())
+}
+
+fn export(state: &ExportState, plan: &Plan, report: &dyn Fn(f64, u8, &'static str)) -> Result<Done, String> {
+    check(plan)?;
+    let output = PathBuf::from(&plan.output);
+    if let Some(parent) = output.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Folder hasil tidak bisa dibuat: {e}"))?;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis();
+    let work = std::env::temp_dir().join(format!("simpleve-render-{stamp}"));
+    fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let partial = output.with_extension(format!("{stamp}.part"));
+
+    let mut nvenc = plan.encoder == "nvenc";
+    let mut result = render(state, plan, &work, &partial, nvenc, report);
+    // Cadangan CPU jika NVENC gagal.
+    if nvenc && matches!(&result, Err(e) if e != CANCELLED) {
+        nvenc = false;
+        result = render(state, plan, &work, &partial, nvenc, report);
+    }
+    let result = result.and_then(|_| {
+        fs::rename(&partial, &output).map_err(|e| format!("File hasil tidak bisa ditulis: {e}"))
+    });
+    let _ = fs::remove_dir_all(&work);
+    if result.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    result?;
+    report(100.0, 3, if nvenc { "GPU" } else { "CPU" });
+    Ok(Done {
+        size: fs::metadata(&output).map_err(|e| e.to_string())?.len(),
+        encoder: if nvenc { "GPU" } else { "CPU" },
+    })
+}
+
+#[tauri::command]
+pub async fn start_export(app: AppHandle, plan: Plan) -> Result<Done, String> {
+    let state = app.state::<ExportState>();
+    if state.running.swap(true, Ordering::SeqCst) {
+        return Err("Masih ada ekspor yang berjalan".into());
+    }
+    state.cancel.store(false, Ordering::SeqCst);
+    let worker = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let state = worker.state::<ExportState>();
+        export(&state, &plan, &|percent, stage, encoder| {
+            let _ = worker.emit("export-progress", Progress { percent, stage, encoder });
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    state.running.store(false, Ordering::SeqCst);
+    result
+}
+
+#[tauri::command]
+pub fn cancel_export(app: AppHandle) {
+    let state = app.state::<ExportState>();
+    state.cancel.store(true, Ordering::SeqCst);
+    kill(&state);
+}
+
+#[tauri::command]
+pub fn file_exists(path: String) -> bool {
+    Path::new(&path).exists()
+}
+
+#[tauri::command]
+pub fn reveal_file(path: String) -> Result<(), String> {
+    let mut cmd = Command::new("explorer");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.raw_arg(format!("/select,\"{path}\""));
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn piece(speed: f64) -> Piece {
+        Piece {
+            path: "a.mp4".into(),
+            from: 0.0,
+            length: 1.0,
+            speed,
+            volume: 1.0,
+            has_audio: true,
+            fade_in: 0.0,
+            fade_out: 0.5,
+        }
+    }
+
+    #[test]
+    fn audio_lambat_dirangkai_dan_panjangnya_pas() {
+        let chain = audio_chain(&piece(0.25), 48_000);
+        assert!(chain.contains("atempo=0.5,atempo=0.500000"));
+        assert!(chain.contains("atrim=end_sample=48000"));
+        assert!(chain.contains("afade=t=out:st=0.5000"));
+    }
+
+    #[test]
+    fn warna_tidak_sah_jadi_hitam() {
+        assert_eq!(color("#ff8800"), "0xff8800");
+        assert_eq!(color("red;movie=x"), "0x000000");
+    }
+}

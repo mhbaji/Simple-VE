@@ -1,5 +1,5 @@
 export type Ratio = "9:16" | "16:9";
-export type TrackKind = "overlay" | "video" | "caption" | "voiceover" | "music" | "sfx";
+export type TrackKind = "overlay" | "video" | "audio" | "caption" | "voiceover" | "music" | "sfx";
 
 export interface Media {
   id: string;
@@ -12,16 +12,45 @@ export interface Media {
   hasAudio: boolean;
   needsProxy: boolean;
   heavy: boolean;
+  /** Berubah saat file dihubungkan ulang, supaya cache lama tidak dipakai. */
+  rev?: number;
 }
 
-export interface Clip {
+/** Potongan tiap sisi sebagai pecahan 0..1 dari gambar yang sudah diputar/dibalik. */
+export interface Crop {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface ClipProps {
+  volume: number; // 1 = 100%
+  muted: boolean;
+  fadeIn: number; // detik
+  fadeOut: number;
+  zoom: number; // 1 = pas di dalam bingkai
+  x: number; // geser, pecahan lebar bingkai
+  y: number;
+  rotate: 0 | 90 | 180 | 270;
+  flip: boolean;
+  crop: Crop;
+  background: "color" | "blur";
+  color: string; // #rrggbb
+}
+
+export interface Clip extends ClipProps {
   id: string;
   mediaId: string;
   /** Posisi di timeline (detik). */
   start: number;
   /** Titik awal di file asli (detik). */
   in: number;
+  /** Lama di timeline (detik). Panjang yang dipakai dari file = duration * speed. */
   duration: number;
+  speed: number;
+  /** Freeze frame: gambar di titik `in` ditahan selama `duration`. */
+  freeze: boolean;
 }
 
 export interface Track {
@@ -62,6 +91,7 @@ export interface Settings {
   useProxy: boolean;
   defaultRatio: Ratio;
   gridSize: number;
+  outputDir: string;
 }
 
 export interface ProjectSummary {

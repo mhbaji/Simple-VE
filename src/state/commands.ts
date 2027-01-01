@@ -1,28 +1,82 @@
 // Semua aksi edit lewat sini. Perintah berupa data biasa supaya tombol dan
 // asisten AI (tahap 10) memakai jalur yang sama.
-import type { Clip, Doc, Media, Ratio, Track, TrackKind } from "../types";
+import type { Clip, ClipProps, Doc, Media, Ratio, Track, TrackKind } from "../types";
 
 export type Command =
   | { type: "addMedia"; media: Media[] }
+  | { type: "relinkMedia"; media: Media }
   | { type: "addClip"; clipId: string; mediaId: string }
   | { type: "moveClip"; clipId: string; toIndex: number }
+  | { type: "moveAudio"; clipId: string; start: number }
+  | { type: "split"; time: number; targets: { clipId: string; newId: string }[] }
+  | { type: "trim"; clipId: string; edge: "start" | "end"; time: number }
+  | { type: "remove"; clipIds: string[] }
+  | { type: "paste"; time: number; items: { kind: TrackKind; clip: Clip }[] }
+  | { type: "duplicate"; targets: { clipId: string; newId: string }[] }
+  | { type: "freeze"; time: number; ids: [string, string]; duration: number }
+  | { type: "updateClips"; clipIds: string[]; patch: Partial<ClipProps> }
+  | { type: "setSpeed"; clipIds: string[]; speed: number }
+  | { type: "detachAudio"; targets: { clipId: string; newId: string }[] }
   | { type: "setTrack"; trackId: string; patch: Partial<Pick<Track, "hidden" | "muted" | "locked">> }
   | { type: "setRatio"; ratio: Ratio };
 
-export const TRACK_KINDS: TrackKind[] = ["overlay", "video", "caption", "voiceover", "music", "sfx"];
+export const TRACK_KINDS: TrackKind[] = ["overlay", "video", "audio", "caption", "voiceover", "music", "sfx"];
+
+export const MIN_SPEED = 0.25;
+export const MAX_SPEED = 4;
+/** Potongan terpendek: sekitar satu frame. */
+export const MIN_CLIP = 1 / 30;
+
+export const defaultProps = (): ClipProps => ({
+  volume: 1,
+  muted: false,
+  fadeIn: 0,
+  fadeOut: 0,
+  zoom: 1,
+  x: 0,
+  y: 0,
+  rotate: 0,
+  flip: false,
+  crop: { left: 0, top: 0, right: 0, bottom: 0 },
+  background: "color",
+  color: "#000000",
+});
+
+export const newClip = (id: string, mediaId: string, duration: number): Clip => ({
+  ...defaultProps(),
+  id,
+  mediaId,
+  start: 0,
+  in: 0,
+  duration,
+  speed: 1,
+  freeze: false,
+});
+
+const emptyTrack = (kind: TrackKind): Track => ({
+  id: kind,
+  kind,
+  hidden: false,
+  muted: false,
+  locked: false,
+  clips: [],
+});
 
 export function emptyDoc(ratio: Ratio): Doc {
+  return { ratio, media: [], tracks: TRACK_KINDS.map(emptyTrack) };
+}
+
+/** Lengkapi project lama yang belum punya properti baru. */
+export function normalizeDoc(doc: Doc): Doc {
   return {
-    ratio,
-    media: [],
-    tracks: TRACK_KINDS.map((kind) => ({
-      id: kind,
-      kind,
-      hidden: false,
-      muted: false,
-      locked: false,
-      clips: [],
-    })),
+    ...doc,
+    tracks: TRACK_KINDS.map((kind) => {
+      const track = doc.tracks.find((t) => t.kind === kind) ?? emptyTrack(kind);
+      return {
+        ...track,
+        clips: track.clips.map((c) => ({ ...newClip(c.id, c.mediaId, c.duration), ...c })),
+      };
+    }),
   };
 }
 
@@ -35,19 +89,76 @@ export const docDuration = (doc: Doc): number =>
 function pack(clips: Clip[]): Clip[] {
   let start = 0;
   return clips.map((clip) => {
-    const packed = { ...clip, start };
+    const packed = clip.start === start ? clip : { ...clip, start };
     start += clip.duration;
     return packed;
   });
 }
 
-const withTrack = (doc: Doc, id: string, change: (t: Track) => Track): Doc => ({
-  ...doc,
-  tracks: doc.tracks.map((t) => (t.id === id ? change(t) : t)),
-});
+/** Ubah klip di semua track yang tidak terkunci. */
+function editTracks(doc: Doc, change: (clips: Clip[], track: Track) => Clip[]): Doc {
+  let changed = false;
+  const tracks = doc.tracks.map((track) => {
+    if (track.locked) return track;
+    let clips = change(track.clips, track);
+    if (clips === track.clips) return track;
+    if (track.kind === "video") clips = pack(clips);
+    changed = true;
+    return { ...track, clips };
+  });
+  return changed ? { ...doc, tracks } : doc;
+}
+
+/** Seperti map, tetapi mengembalikan array asli jika tidak ada yang berubah. */
+function mapClips(clips: Clip[], change: (c: Clip) => Clip | Clip[]): Clip[] {
+  let changed = false;
+  const out = clips.flatMap((c) => {
+    const next = change(c);
+    if (next !== c) changed = true;
+    return next;
+  });
+  return changed ? out : clips;
+}
+
+/** Potong satu klip di posisi timeline; null jika posisinya di luar atau terlalu tepi. */
+function cut(clip: Clip, time: number, newId: string): [Clip, Clip] | null {
+  const left = time - clip.start;
+  const right = clip.duration - left;
+  if (left < MIN_CLIP || right < MIN_CLIP) return null;
+  return [
+    { ...clip, duration: left, fadeOut: 0 },
+    {
+      ...clip,
+      id: newId,
+      start: time,
+      in: clip.freeze ? clip.in : clip.in + left * clip.speed,
+      duration: right,
+      fadeIn: 0,
+    },
+  ];
+}
+
+function patchClip(clip: Clip, patch: Partial<Clip>): Clip {
+  const same = Object.entries(patch).every(
+    ([k, v]) => JSON.stringify(clip[k as keyof Clip]) === JSON.stringify(v),
+  );
+  return same ? clip : { ...clip, ...patch };
+}
+
+function insertAt(track: Track, clips: Clip[], added: Clip[], time: number): Clip[] {
+  if (track.kind !== "video") {
+    // Klip audio bebas: pertahankan jarak antar klip yang disalin.
+    const first = Math.min(...added.map((c) => c.start));
+    return [...clips, ...added.map((c) => ({ ...c, start: time + c.start - first }))];
+  }
+  const index = clips.filter((c) => c.start + c.duration / 2 < time).length;
+  return [...clips.slice(0, index), ...added, ...clips.slice(index)];
+}
 
 /** Mengembalikan dokumen yang sama jika perintah tidak mengubah apa pun. */
 export function applyCommand(doc: Doc, cmd: Command): Doc {
+  const media = (id: string) => doc.media.find((m) => m.id === id);
+
   switch (cmd.type) {
     case "addMedia": {
       const known = new Set(doc.media.map((m) => m.path.toLowerCase()));
@@ -59,27 +170,141 @@ export function applyCommand(doc: Doc, cmd: Command): Doc {
       });
       return added.length ? { ...doc, media: [...doc.media, ...added] } : doc;
     }
-    case "addClip": {
-      const media = doc.media.find((m) => m.id === cmd.mediaId);
-      const track = videoTrack(doc);
-      if (!media || track.locked) return doc;
-      const clip = { id: cmd.clipId, mediaId: media.id, start: 0, in: 0, duration: media.duration };
-      return withTrack(doc, track.id, (t) => ({ ...t, clips: pack([...t.clips, clip]) }));
+    case "relinkMedia": {
+      if (!media(cmd.media.id)) return doc;
+      return { ...doc, media: doc.media.map((m) => (m.id === cmd.media.id ? cmd.media : m)) };
     }
-    case "moveClip": {
-      const track = videoTrack(doc);
-      const from = track.clips.findIndex((c) => c.id === cmd.clipId);
-      const to = Math.max(0, Math.min(cmd.toIndex, track.clips.length - 1));
-      if (track.locked || from < 0 || from === to) return doc;
-      const clips = [...track.clips];
-      clips.splice(to, 0, ...clips.splice(from, 1));
-      return withTrack(doc, track.id, (t) => ({ ...t, clips: pack(clips) }));
+    case "addClip": {
+      const source = media(cmd.mediaId);
+      if (!source) return doc;
+      return editTracks(doc, (clips, t) =>
+        t.kind === "video" ? [...clips, newClip(cmd.clipId, source.id, source.duration)] : clips,
+      );
+    }
+    case "moveClip":
+      return editTracks(doc, (clips, t) => {
+        const from = clips.findIndex((c) => c.id === cmd.clipId);
+        const to = Math.max(0, Math.min(cmd.toIndex, clips.length - 1));
+        if (t.kind !== "video" || from < 0 || from === to) return clips;
+        const out = [...clips];
+        out.splice(to, 0, ...out.splice(from, 1));
+        return out;
+      });
+    case "moveAudio":
+      return editTracks(doc, (clips, t) =>
+        t.kind === "video"
+          ? clips
+          : mapClips(clips, (c) =>
+              c.id === cmd.clipId ? patchClip(c, { start: Math.max(0, cmd.start) }) : c,
+            ),
+      );
+    case "split":
+      return editTracks(doc, (clips) =>
+        mapClips(clips, (c) => {
+          const target = cmd.targets.find((t) => t.clipId === c.id);
+          return (target && cut(c, cmd.time, target.newId)) || c;
+        }),
+      );
+    case "trim":
+      return editTracks(doc, (clips, track) =>
+        mapClips(clips, (c) => {
+          if (c.id !== cmd.clipId) return c;
+          const limit = c.freeze ? Infinity : (media(c.mediaId)?.duration ?? 0);
+          if (cmd.edge === "end") {
+            const max = (limit - c.in) / c.speed;
+            const duration = Math.max(MIN_CLIP, Math.min(cmd.time - c.start, max));
+            return patchClip(c, { duration });
+          }
+          // Geser titik awal: tidak boleh melewati awal file atau menghabiskan klip.
+          let delta = Math.min(cmd.time - c.start, c.duration - MIN_CLIP);
+          if (!c.freeze) delta = Math.max(delta, -c.in / c.speed);
+          if (track.kind !== "video") delta = Math.max(delta, -c.start);
+          return patchClip(c, {
+            in: c.freeze ? c.in : c.in + delta * c.speed,
+            duration: c.duration - delta,
+            start: track.kind === "video" ? c.start : c.start + delta,
+          });
+        }),
+      );
+    case "remove":
+      return editTracks(doc, (clips) => mapClips(clips, (c) => (cmd.clipIds.includes(c.id) ? [] : c)));
+    case "paste":
+      return editTracks(doc, (clips, track) => {
+        const added = cmd.items
+          .filter((i) => i.kind === track.kind && media(i.clip.mediaId))
+          .map((i) => i.clip);
+        return added.length ? insertAt(track, clips, added, cmd.time) : clips;
+      });
+    case "duplicate":
+      return editTracks(doc, (clips, track) =>
+        mapClips(clips, (c) => {
+          const target = cmd.targets.find((t) => t.clipId === c.id);
+          if (!target) return c;
+          const start = track.kind === "video" ? c.start : c.start + c.duration;
+          return [c, { ...c, id: target.newId, start }];
+        }),
+      );
+    case "freeze":
+      return editTracks(doc, (clips, track) => {
+        if (track.kind !== "video") return clips;
+        return mapClips(clips, (c) => {
+          const end = c.start + c.duration;
+          if (c.freeze || cmd.time < c.start || cmd.time > end) return c;
+          const source = media(c.mediaId)!;
+          const frame = Math.min(c.in + (cmd.time - c.start) * c.speed, source.duration - MIN_CLIP);
+          const still: Clip = {
+            ...c,
+            id: cmd.ids[0],
+            in: Math.max(0, frame),
+            duration: cmd.duration,
+            speed: 1,
+            freeze: true,
+            muted: true,
+            fadeIn: 0,
+            fadeOut: 0,
+          };
+          const parts = cut(c, cmd.time, cmd.ids[1]);
+          if (parts) return [parts[0], still, parts[1]];
+          return cmd.time - c.start < MIN_CLIP ? [still, c] : [c, still];
+        });
+      });
+    case "updateClips":
+      return editTracks(doc, (clips) =>
+        mapClips(clips, (c) => (cmd.clipIds.includes(c.id) ? patchClip(c, cmd.patch) : c)),
+      );
+    case "setSpeed": {
+      const speed = Math.max(MIN_SPEED, Math.min(cmd.speed, MAX_SPEED));
+      return editTracks(doc, (clips) =>
+        mapClips(clips, (c) =>
+          cmd.clipIds.includes(c.id) && !c.freeze && c.speed !== speed
+            ? { ...c, speed, duration: (c.duration * c.speed) / speed }
+            : c,
+        ),
+      );
+    }
+    case "detachAudio": {
+      if (videoTrack(doc).locked || doc.tracks.find((t) => t.kind === "audio")!.locked) return doc;
+      const sources = videoTrack(doc).clips.flatMap((c) => {
+        const target = cmd.targets.find((t) => t.clipId === c.id);
+        const usable = target && !c.muted && !c.freeze && media(c.mediaId)?.hasAudio;
+        return usable ? [{ clip: c, id: target.newId }] : [];
+      });
+      if (!sources.length) return doc;
+      return editTracks(doc, (clips, track) => {
+        if (track.kind === "audio") {
+          return [...clips, ...sources.map((s) => ({ ...s.clip, id: s.id }))];
+        }
+        return mapClips(clips, (c) =>
+          sources.some((s) => s.clip.id === c.id) ? { ...c, muted: true } : c,
+        );
+      });
     }
     case "setTrack": {
       const track = doc.tracks.find((t) => t.id === cmd.trackId);
       const changed =
         track && Object.entries(cmd.patch).some(([k, v]) => track[k as keyof Track] !== v);
-      return changed ? withTrack(doc, cmd.trackId, (t) => ({ ...t, ...cmd.patch })) : doc;
+      if (!changed) return doc;
+      return { ...doc, tracks: doc.tracks.map((t) => (t === track ? { ...t, ...cmd.patch } : t)) };
     }
     case "setRatio":
       return doc.ratio === cmd.ratio ? doc : { ...doc, ratio: cmd.ratio };
@@ -96,10 +321,12 @@ const LIMIT = 200;
 
 export const newHistory = (doc: Doc): History => ({ past: [], doc, future: [] });
 
-export function run(h: History, cmd: Command): History {
+/** `merge` menggabungkan dengan langkah sebelumnya (misalnya geseran slider). */
+export function run(h: History, cmd: Command, merge = false): History {
   const doc = applyCommand(h.doc, cmd);
   if (doc === h.doc) return h;
-  return { past: [...h.past, h.doc].slice(-LIMIT), doc, future: [] };
+  const past = merge && h.past.length ? h.past : [...h.past, h.doc].slice(-LIMIT);
+  return { past, doc, future: [] };
 }
 
 export function undo(h: History): History {

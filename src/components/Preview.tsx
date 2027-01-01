@@ -1,9 +1,44 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { setGain } from "../audio";
 import { timecode } from "../format";
+import { fadeLevel, place, rotatedSize } from "../render";
 import { docDuration, videoTrack } from "../state/commands";
-import { useStore } from "../state/store";
+import { cacheKey, useStore } from "../state/store";
+import type { Clip, Media } from "../types";
 import { Icon } from "./Icon";
+
+const end = (c: Clip) => c.start + c.duration;
+
+/** File yang bisa diputar WebView untuk sebuah media. */
+function useSource(media: Media | undefined): string | undefined {
+  const project = useStore((s) => s.open)!;
+  if (!media || project.missing.includes(media.path)) return undefined;
+  const proxy = project.cache[cacheKey(media)]?.proxy;
+  const file = proxy ?? (media.needsProxy ? undefined : media.path);
+  return file && convertFileSrc(file);
+}
+
+/** Satu klip audio di luar track video, mengikuti posisi playhead. */
+function AudioClip({ clip, media }: { clip: Clip; media: Media }) {
+  const src = useSource(media);
+  const ref = useRef<HTMLAudioElement>(null);
+  const time = useStore((s) => s.time);
+  const playing = useStore((s) => s.playing);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const target = clip.in + (time - clip.start) * clip.speed;
+    el.playbackRate = clip.speed;
+    setGain(el, clip.muted ? 0 : clip.volume * fadeLevel(clip, time - clip.start));
+    if (Math.abs(el.currentTime - target) > (playing ? 0.2 : 0.03)) el.currentTime = target;
+    if (playing && el.paused) el.play().catch(() => {});
+    else if (!playing && !el.paused) el.pause();
+  }, [time, playing, clip, src]);
+
+  return src ? <audio ref={ref} src={src} crossOrigin="anonymous" preload="auto" /> : null;
+}
 
 export function Preview() {
   const project = useStore((s) => s.open)!;
@@ -11,35 +46,50 @@ export function Preview() {
   const time = useStore((s) => s.time);
   const seekId = useStore((s) => s.seekId);
   const playing = useStore((s) => s.playing);
-  const { dispatch, seek, setPlaying, requestProxy } = useStore.getState();
+  const { dispatch, togglePlay, setPlaying, requestProxy } = useStore.getState();
   const [grid, setGrid] = useState(false);
   const [safe, setSafe] = useState(false);
 
   const { doc } = project.history;
   const track = videoTrack(doc);
   const duration = docDuration(doc);
-  const clip = track.clips.find((c) => time < c.start + c.duration) ?? track.clips.at(-1);
+  const videoEnd = track.clips.length ? end(track.clips.at(-1)!) : 0;
+  // Setelah video habis tapi audio masih ada, layar hitam.
+  const clip =
+    track.clips.find((c) => time < end(c)) ?? (time >= duration - 0.001 ? track.clips.at(-1) : undefined);
   const media = clip && doc.media.find((m) => m.id === clip.mediaId);
-  const missing = !!media && project.missing.includes(media.id);
-  const proxy = media && project.cache[media.id]?.proxy;
-  const file = missing ? undefined : (proxy ?? (media && !media.needsProxy ? media.path : undefined));
-  const src = file && convertFileSrc(file);
+  const missing = !!media && project.missing.includes(media.path);
+  const src = useSource(media);
+  const offset = clip ? Math.max(0, Math.min(time - clip.start, clip.duration)) : 0;
 
+  const frame = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
   /** Id klip yang posisinya sudah dipasang di elemen video. */
   const ready = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const el = frame.current!;
+    const observer = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   /** Samakan elemen video dengan posisi di timeline. */
   const sync = useCallback(() => {
     const el = video.current;
     if (!el || !clip || el.readyState < 1) return;
     const { time, playing } = useStore.getState();
-    const offset = Math.max(0, Math.min(time - clip.start, clip.duration - 0.001));
-    el.currentTime = clip.in + offset;
+    const inside = Math.max(0, Math.min(time - clip.start, clip.duration - 0.001));
+    const target = clip.freeze ? clip.in : clip.in + inside * clip.speed;
+    el.playbackRate = clip.speed;
+    // Potongan yang bersambung di file yang sama tidak perlu digeser (hindari tersendat).
+    if (!(playing && !el.paused && Math.abs(el.currentTime - target) < 0.08)) el.currentTime = target;
     ready.current = clip.id;
-    if (playing) el.play().catch(() => useStore.getState().setPlaying(false));
+    if (playing && !clip.freeze) el.play().catch(() => useStore.getState().setPlaying(false));
     else el.pause();
-  }, [clip?.id, clip?.start, clip?.in, clip?.duration]);
+  }, [clip?.id, clip?.start, clip?.in, clip?.duration, clip?.speed, clip?.freeze]);
 
   useEffect(() => {
     ready.current = null;
@@ -48,37 +98,90 @@ export function Preview() {
 
   useEffect(() => {
     if (!playing) return;
-    let frame = 0;
-    const tick = () => {
+    let frameId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const passed = (now - last) / 1000;
+      last = now;
+      const { time, seekId } = useStore.getState();
       const el = video.current;
-      if (el && clip && ready.current === clip.id && !el.seeking) {
-        const offset = el.currentTime - clip.in;
-        if (el.ended || offset >= clip.duration - 0.02) {
-          const next = track.clips[track.clips.indexOf(clip) + 1];
-          ready.current = null;
-          if (next) useStore.setState({ time: next.start, seekId: useStore.getState().seekId + 1 });
-          else useStore.setState({ time: clip.start + clip.duration, playing: false });
-          return;
+      const current = track.clips.find((c) => time < end(c));
+      /** Pindah ke batas klip; pemutar disamakan ulang. */
+      const jump = (to: number) => {
+        ready.current = null;
+        useStore.setState({ time: Math.min(to, duration), seekId: seekId + 1, playing: to < duration - 0.001 });
+      };
+      if (current && !current.freeze) {
+        if (el && ready.current === current.id && !el.seeking) {
+          const inside = (el.currentTime - current.in) / current.speed;
+          if (el.ended || inside >= current.duration - 0.02) return jump(end(current));
+          useStore.setState({ time: current.start + Math.max(0, inside) });
         }
-        useStore.setState({ time: clip.start + Math.max(0, offset) });
+      } else {
+        // Freeze frame dan bagian tanpa video memakai jam.
+        const next = time + passed;
+        if (current && next >= end(current)) return jump(end(current));
+        if (next >= duration) return jump(duration);
+        useStore.setState({ time: next });
       }
-      frame = requestAnimationFrame(tick);
+      frameId = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, clip, track, seekId]);
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [playing, track, duration, seekId]);
 
-  const toggle = () => {
-    if (!playing && time >= duration - 0.05) seek(0);
-    setPlaying(!playing);
+  /** Latar blur: gambar yang sama diperbesar menutupi bingkai. */
+  const drawBackground = () => {
+    const el = video.current;
+    const target = canvas.current;
+    if (!el || !target || !clip || !media || clip.background !== "blur" || el.readyState < 2) return;
+    const ctx = target.getContext("2d")!;
+    const source = rotatedSize(media, clip.rotate);
+    const { crop } = clip;
+    const cw = source.width * (1 - crop.left - crop.right);
+    const ch = source.height * (1 - crop.top - crop.bottom);
+    const scale = Math.max(target.width / cw, target.height / ch);
+    const fullW = source.width * scale;
+    const fullH = source.height * scale;
+    const left = (target.width - cw * scale) / 2 - crop.left * fullW;
+    const top = (target.height - ch * scale) / 2 - crop.top * fullH;
+    const turned = clip.rotate % 180 !== 0;
+    const [w, h] = turned ? [fullH, fullW] : [fullW, fullH];
+    ctx.save();
+    ctx.translate(left + fullW / 2, top + fullH / 2);
+    ctx.scale(clip.flip ? -1 : 1, 1);
+    ctx.rotate((clip.rotate * Math.PI) / 180);
+    ctx.drawImage(el, -w / 2, -h / 2, w, h);
+    ctx.restore();
   };
 
+  useEffect(() => {
+    drawBackground();
+    const el = video.current;
+    if (el && clip) setGain(el, track.muted || clip.muted || clip.freeze ? 0 : clip.volume * fadeLevel(clip, offset));
+  });
+
+  const picture = clip && media && size.width ? place(size, media, clip) : null;
+  let full = { left: 0, top: 0, width: 0, height: 0 };
+  if (picture && clip) {
+    const { crop } = clip;
+    const width = picture.width / (1 - crop.left - crop.right);
+    const height = picture.height / (1 - crop.top - crop.bottom);
+    full = { left: -crop.left * width, top: -crop.top * height, width, height };
+  }
+  const turned = !!clip && clip.rotate % 180 !== 0;
+
   let message = "";
-  if (!clip) message = "Impor video lalu tambahkan ke timeline.";
+  if (!track.clips.length) message = duration ? "" : "Impor video lalu tambahkan ke timeline.";
   else if (missing) message = `File tidak ditemukan:\n${media!.path}`;
-  else if (!src) message = "Menyiapkan preview…";
+  else if (clip && !src) message = "Menyiapkan preview…";
 
   const n = settings.gridSize;
+  const audible = doc.tracks
+    .filter((t) => t.kind !== "video" && !t.muted)
+    .flatMap((t) => t.clips)
+    .filter((c) => time >= c.start && time < end(c));
+
   return (
     <main className="preview">
       <div className="toolbar">
@@ -92,16 +195,37 @@ export function Preview() {
           title="Panduan area aman untuk 9:16">Area aman</button>
       </div>
       <div className="stage">
-        <div className={`frame ${doc.ratio === "9:16" ? "tall" : "wide"}`}>
-          {src && (
-            <video ref={video} src={src} preload="auto" muted={track.muted}
-              style={{ visibility: track.hidden ? "hidden" : "visible" }}
-              onLoadedMetadata={sync}
-              onError={() => {
-                setPlaying(false);
-                if (media && !proxy) requestProxy(media);
-              }} />
-          )}
+        <div ref={frame} className={`frame ${doc.ratio === "9:16" ? "tall" : "wide"}`}>
+          <div className="layer" style={{
+            background: clip?.background === "color" ? clip.color : "#000",
+            opacity: clip ? fadeLevel(clip, offset) : 0,
+            visibility: track.hidden || !clip || (!playing && time > videoEnd + 0.001) ? "hidden" : "visible",
+          }}>
+            {clip?.background === "blur" && (
+              <canvas ref={canvas} className="blur-bg"
+                width={doc.ratio === "9:16" ? 90 : 160} height={doc.ratio === "9:16" ? 160 : 90}
+                style={{ filter: `blur(${size.width * 0.03}px)` }} />
+            )}
+            <div className="picture" style={picture ?? { display: "none" }}>
+              <div style={{ position: "absolute", ...full }}>
+                {src && (
+                  <video ref={video} src={src} preload="auto" crossOrigin="anonymous"
+                    style={{
+                      width: turned ? full.height : full.width,
+                      height: turned ? full.width : full.height,
+                      transform: `translate(-50%, -50%) scaleX(${clip?.flip ? -1 : 1}) rotate(${clip?.rotate ?? 0}deg)`,
+                    }}
+                    onLoadedMetadata={sync}
+                    onLoadedData={drawBackground}
+                    onSeeked={drawBackground}
+                    onError={() => {
+                      setPlaying(false);
+                      if (media && !project.cache[cacheKey(media)]?.proxy) requestProxy(media);
+                    }} />
+                )}
+              </div>
+            </div>
+          </div>
           {message && <p className="frame-message">{message}</p>}
           {grid && (
             <>
@@ -113,11 +237,16 @@ export function Preview() {
         </div>
       </div>
       <div className="transport">
-        <button className="play" aria-label={playing ? "Jeda" : "Putar"} disabled={!src} onClick={toggle}>
+        <button className="play" aria-label={playing ? "Jeda" : "Putar"} title="Putar / jeda (Spasi)"
+          disabled={!duration} onClick={togglePlay}>
           <Icon name={playing ? "pause" : "play"} />
         </button>
         <span className="time">{timecode(time)} / {timecode(duration)}</span>
       </div>
+      {audible.map((c) => {
+        const source = doc.media.find((m) => m.id === c.mediaId);
+        return source && <AudioClip key={c.id} clip={c} media={source} />;
+      })}
     </main>
   );
 }

@@ -5,10 +5,12 @@ import { docDuration } from "../state/commands";
 import { useStore } from "../state/store";
 import type { Clip, Track, TrackKind } from "../types";
 import { Icon } from "./Icon";
+import type { IconName } from "./Icon";
 
 const LABELS: Record<TrackKind, string> = {
   overlay: "Overlay",
   video: "Video",
+  audio: "Audio klip",
   caption: "Caption",
   voiceover: "Voice over",
   music: "Musik",
@@ -16,6 +18,7 @@ const LABELS: Record<TrackKind, string> = {
 };
 
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+const LABEL_WIDTH = 158;
 
 /** Ikuti penunjuk sampai dilepas. */
 function drag(onMove: (x: number) => void, onUp: (x: number) => void) {
@@ -31,13 +34,22 @@ function drag(onMove: (x: number) => void, onUp: (x: number) => void) {
   window.addEventListener("pointercancel", up);
 }
 
+/** Tampilan sementara selama klip digeser atau dipangkas. */
+interface Ghost {
+  id: string;
+  left: number;
+  width: number;
+}
+
 export function Timeline() {
   const project = useStore((s) => s.open)!;
   const time = useStore((s) => s.time);
   const selected = useStore((s) => s.selected);
-  const { dispatch, seek } = useStore.getState();
-  const [zoom, setZoom] = useState(20); // piksel per detik
-  const [moving, setMoving] = useState<{ id: string; dx: number } | null>(null);
+  const snapping = useStore((s) => s.snapping);
+  const zoom = useStore((s) => s.zoom);
+  const actions = useStore.getState();
+  const { dispatch, seek } = actions;
+  const [ghost, setGhost] = useState<Ghost | null>(null);
 
   const { doc } = project.history;
   const duration = docDuration(doc);
@@ -45,9 +57,19 @@ export function Timeline() {
   const step = STEPS.find((s) => s * zoom >= 70) ?? STEPS[STEPS.length - 1];
   const ticks = Array.from({ length: Math.ceil(width / zoom / step) }, (_, i) => i * step);
 
+  /** Tempelkan ke tepi klip lain, awal, atau playhead jika jaraknya dekat. */
+  const snap = (t: number, skip?: string, withPlayhead = true) => {
+    if (!snapping) return t;
+    const points = [0, ...doc.tracks.flatMap((tr) => tr.clips).filter((c) => c.id !== skip)
+      .flatMap((c) => [c.start, c.start + c.duration])];
+    if (withPlayhead) points.push(useStore.getState().time);
+    const near = points.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a));
+    return Math.abs(near - t) * zoom <= 8 ? near : t;
+  };
+
   const scrub = (e: PointerEvent<HTMLDivElement>) => {
     const left = e.currentTarget.getBoundingClientRect().left;
-    const go = (x: number) => seek((x - left) / zoom);
+    const go = (x: number) => seek(snap((x - left) / zoom, undefined, false));
     useStore.setState({ playing: false });
     go(e.clientX);
     drag(go, go);
@@ -55,35 +77,92 @@ export function Timeline() {
 
   const grab = (e: PointerEvent, track: Track, clip: Clip) => {
     e.stopPropagation();
-    useStore.setState({ selected: clip.id });
-    if (track.locked || track.kind !== "video") return;
+    const multi = e.ctrlKey || e.shiftKey;
+    const current = useStore.getState().selected;
+    useStore.setState({
+      selected: multi
+        ? current.includes(clip.id) ? current.filter((id) => id !== clip.id) : [...current, clip.id]
+        : current.includes(clip.id) ? current : [clip.id],
+    });
+    if (multi || track.locked) return;
     const startX = e.clientX;
+    const moved = (x: number) => Math.max(0, snapMove(clip, clip.start + (x - startX) / zoom));
     drag(
-      (x) => setMoving({ id: clip.id, dx: x - startX }),
       (x) => {
-        setMoving(null);
         if (Math.abs(x - startX) < 5) return;
+        const left = track.kind === "video" ? clip.start * zoom + x - startX : moved(x) * zoom;
+        setGhost({ id: clip.id, left, width: clip.duration * zoom });
+      },
+      (x) => {
+        setGhost(null);
+        if (Math.abs(x - startX) < 5) {
+          useStore.setState({ selected: [clip.id] });
+          return;
+        }
+        if (track.kind !== "video") {
+          dispatch({ type: "moveAudio", clipId: clip.id, start: moved(x) });
+          return;
+        }
         // Urutan baru ditentukan oleh posisi tengah klip yang digeser.
         const center = clip.start + clip.duration / 2 + (x - startX) / zoom;
-        const toIndex = track.clips.filter(
-          (c) => c.id !== clip.id && c.start + c.duration / 2 < center,
-        ).length;
+        const toIndex = track.clips.filter((c) => c.id !== clip.id && c.start + c.duration / 2 < center).length;
         dispatch({ type: "moveClip", clipId: clip.id, toIndex });
       },
     );
   };
 
+  /** Snapping untuk klip yang dipindah: coba tepi kiri, lalu tepi kanan. */
+  const snapMove = (clip: Clip, start: number) => {
+    const left = snap(start, clip.id);
+    if (left !== start) return left;
+    return snap(start + clip.duration, clip.id) - clip.duration;
+  };
+
+  const trim = (e: PointerEvent, clip: Clip, edge: "start" | "end") => {
+    e.stopPropagation();
+    useStore.setState({ selected: [clip.id], playing: false });
+    const startX = e.clientX;
+    const origin = edge === "start" ? clip.start : clip.start + clip.duration;
+    const at = (x: number) => snap(origin + (x - startX) / zoom, clip.id);
+    drag(
+      (x) => {
+        const t = at(x);
+        const [from, to] = edge === "start" ? [t, clip.start + clip.duration] : [clip.start, t];
+        setGhost({ id: clip.id, left: from * zoom, width: Math.max(2, (to - from) * zoom) });
+      },
+      (x) => {
+        setGhost(null);
+        if (x !== startX) dispatch({ type: "trim", clipId: clip.id, edge, time: at(x) });
+      },
+    );
+  };
+
+  const tools: [IconName, string, () => void, boolean?][] = [
+    ["split", "Split (S)", actions.splitAtPlayhead],
+    ["copy", "Duplikat (Ctrl+D)", actions.duplicateSelected],
+    ["trash", "Hapus (Delete)", actions.removeSelected],
+    ["magnet", "Snapping", () => useStore.setState({ snapping: !snapping }), snapping],
+    ["freeze", "Freeze frame", actions.freezeAtPlayhead],
+    ["flip", "Flip", actions.flipSelected],
+  ];
+
   return (
     <section className="timeline" aria-label="Timeline">
       <div className="timeline-tools">
-        <span className="muted">Seret klip untuk mengubah urutan.</span>
+        {tools.map(([icon, label, action, pressed]) => (
+          <button key={icon} className="icon" aria-label={label} title={label} aria-pressed={pressed} onClick={action}>
+            <Icon name={icon} />
+          </button>
+        ))}
+        <div className="spacer" />
         <label className="zoom">
           Zoom timeline
-          <input type="range" min={1} max={100} value={zoom} onChange={(e) => setZoom(+e.target.value)} />
+          <input type="range" min={1} max={100} value={zoom}
+            onChange={(e) => useStore.setState({ zoom: +e.target.value })} />
         </label>
       </div>
       <div className="timeline-scroll">
-        <div className="timeline-content" style={{ width: width + 160 }}>
+        <div className="timeline-content" style={{ width: width + LABEL_WIDTH + 2 }}>
           <div className="row ruler-row">
             <div className="track-label" />
             <div className="ruler" style={{ width }} onPointerDown={scrub}>
@@ -110,23 +189,34 @@ export function Timeline() {
                   </button>
                 ))}
               </div>
-              <div className={`lane ${track.hidden ? "off" : ""}`} style={{ width }} onPointerDown={scrub}>
+              <div className={`lane ${track.hidden ? "off" : ""}`} style={{ width }}
+                onPointerDown={(e) => { useStore.setState({ selected: [] }); scrub(e); }}>
                 {track.clips.map((clip) => {
                   const name = doc.media.find((m) => m.id === clip.mediaId)?.name;
-                  const dx = moving?.id === clip.id ? moving.dx : 0;
+                  const shown = ghost?.id === clip.id ? ghost : null;
+                  const marks = [
+                    clip.freeze && "❄",
+                    clip.speed !== 1 && `${+clip.speed.toFixed(2)}x`,
+                    !clip.freeze && clip.muted && "bisu",
+                  ].filter(Boolean).join(" ");
                   return (
                     <div key={clip.id} title={name}
-                      className={`clip ${selected === clip.id ? "selected" : ""} ${dx ? "moving" : ""}`}
-                      style={{ left: clip.start * zoom + dx, width: Math.max(2, clip.duration * zoom - 2) }}
+                      className={`clip ${selected.includes(clip.id) ? "selected" : ""} ${shown ? "moving" : ""}`}
+                      style={{ left: shown?.left ?? clip.start * zoom, width: Math.max(2, (shown?.width ?? clip.duration * zoom) - 2) }}
                       onPointerDown={(e) => grab(e, track, clip)}>
+                      {marks && <b>{marks}</b>}
                       {name}
+                      {!track.locked && (["start", "end"] as const).map((edge) => (
+                        <i key={edge} className={`handle ${edge}`} title={edge === "start" ? "Atur titik awal" : "Atur titik akhir"}
+                          onPointerDown={(e) => trim(e, clip, edge)} />
+                      ))}
                     </div>
                   );
                 })}
               </div>
             </div>
           ))}
-          <div className="playhead" style={{ left: 158 + time * zoom }} />
+          <div className="playhead" style={{ left: LABEL_WIDTH + time * zoom }} />
         </div>
       </div>
     </section>

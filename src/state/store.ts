@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { api } from "../api";
-import type { Cache, Media, Project, Ratio, Settings } from "../types";
-import { docDuration, emptyDoc, newHistory, redo, run, undo, videoTrack } from "./commands";
+import type { Cache, Clip, Media, Project, Ratio, Settings, TrackKind } from "../types";
+import { docDuration, emptyDoc, newHistory, normalizeDoc, redo, run, undo, videoTrack } from "./commands";
 import type { Command, History } from "./commands";
 
 interface Open {
@@ -9,9 +9,14 @@ interface Open {
   name: string;
   history: History;
   cache: Record<string, Cache>;
-  /** Id media yang file aslinya tidak ditemukan. */
+  /** Path file asli yang tidak ditemukan. */
   missing: string[];
 }
+
+export const cacheKey = (m: Media) => (m.rev ? `${m.id}-${m.rev}` : m.id);
+
+const FREEZE_SECONDS = 3;
+const uid = () => crypto.randomUUID();
 
 type SaveState = "tersimpan" | "menyimpan" | "gagal";
 
@@ -26,14 +31,29 @@ interface State {
   /** Naik setiap kali posisi digeser pengguna, bukan oleh pemutaran. */
   seekId: number;
   playing: boolean;
-  selected: string | null;
+  selected: string[];
+  snapping: boolean;
+  zoom: number; // piksel per detik di timeline
+  clipboard: { kind: TrackKind; clip: Clip }[];
 
   init: () => Promise<void>;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   createProject: (name: string, ratio: Ratio) => Promise<void>;
   openProject: (dir: string) => Promise<void>;
   closeProject: () => Promise<boolean>;
-  dispatch: (cmd: Command) => void;
+  /** `group` sama berturut-turut digabung jadi satu langkah undo (geseran slider). */
+  dispatch: (cmd: Command, group?: string) => void;
+  endGroup: () => void;
+  togglePlay: () => void;
+  splitAtPlayhead: () => void;
+  removeSelected: () => void;
+  duplicateSelected: () => void;
+  copySelected: () => void;
+  paste: () => void;
+  freezeAtPlayhead: () => void;
+  flipSelected: () => void;
+  detachSelected: () => void;
+  relink: (mediaId: string, path: string) => Promise<void>;
   undo: () => void;
   redo: () => void;
   saveNow: () => Promise<boolean>;
@@ -47,6 +67,8 @@ interface State {
 let saveTimer: number | undefined;
 let saveQueue: Promise<unknown> = Promise.resolve();
 let proxyQueue: Promise<unknown> = Promise.resolve();
+
+let lastGroup: string | null = null;
 
 export const useStore = create<State>((set, get) => {
   const toProject = (open: Open): Project => ({
@@ -69,8 +91,10 @@ export const useStore = create<State>((set, get) => {
     if (!open) return;
     const history = next(open.history);
     if (history === open.history) return;
+    const ids = new Set(history.doc.tracks.flatMap((t) => t.clips.map((c) => c.id)));
     set({
       open: { ...open, history },
+      selected: get().selected.filter((id) => ids.has(id)),
       time: Math.min(time, docDuration(history.doc)),
       seekId: get().seekId + 1,
     });
@@ -87,11 +111,12 @@ export const useStore = create<State>((set, get) => {
   };
 
   const prepare = (dir: string, media: Media) => {
-    const cache = get().open?.cache[media.id];
+    const key = cacheKey(media);
+    const cache = get().open?.cache[key];
     if (!cache?.thumb) {
       api
-        .makeThumbnail(dir, media.id, media.path, media.duration)
-        .then((thumb) => setCache(dir, media.id, { thumb }))
+        .makeThumbnail(dir, key, media.path, media.duration)
+        .then((thumb) => setCache(dir, key, { thumb }))
         .catch(get().fail);
     }
     if (!cache?.proxy && (media.needsProxy || (media.heavy && get().settings?.useProxy))) {
@@ -99,7 +124,25 @@ export const useStore = create<State>((set, get) => {
     }
   };
 
+  /** Klip terpilih beserta jenis track-nya. */
+  const selection = () => {
+    const { open, selected } = get();
+    return (open?.history.doc.tracks ?? []).flatMap((t) =>
+      t.clips.filter((c) => selected.includes(c.id)).map((clip) => ({ kind: t.kind, clip })),
+    );
+  };
+
+  /** Klip yang dilewati playhead: yang dipilih, atau klip video jika tidak ada. */
+  const atPlayhead = () => {
+    const { open, time, selected } = get();
+    const tracks = open?.history.doc.tracks ?? [];
+    const under = (c: Clip) => time > c.start && time < c.start + c.duration;
+    const chosen = tracks.flatMap((t) => t.clips).filter((c) => selected.includes(c.id) && under(c));
+    return chosen.length ? chosen : open ? videoTrack(open.history.doc).clips.filter(under) : [];
+  };
+
   const show = async (dir: string, project: Project) => {
+    project = { ...project, doc: normalizeDoc(project.doc) };
     const media = project.doc.media;
     const cached = Object.values(project.cache).flatMap((c) => [c.thumb, c.proxy]);
     const unavailable = new Set(
@@ -112,7 +155,8 @@ export const useStore = create<State>((set, get) => {
         proxy: c.proxy && !unavailable.has(c.proxy) ? c.proxy : undefined,
       };
     }
-    const missing = media.filter((m) => unavailable.has(m.path)).map((m) => m.id);
+    const missing = media.filter((m) => unavailable.has(m.path)).map((m) => m.path);
+    lastGroup = null;
     set({
       open: { dir, name: project.name, history: newHistory(project.doc), cache, missing },
       save: "tersimpan",
@@ -120,11 +164,11 @@ export const useStore = create<State>((set, get) => {
       time: 0,
       seekId: get().seekId + 1,
       playing: false,
-      selected: null,
+      selected: [],
       busy: [],
     });
     await api.setSession({ dir, name: project.name });
-    media.filter((m) => !missing.includes(m.id)).forEach((m) => prepare(dir, m));
+    media.filter((m) => !missing.includes(m.path)).forEach((m) => prepare(dir, m));
   };
 
   return {
@@ -136,7 +180,10 @@ export const useStore = create<State>((set, get) => {
     time: 0,
     seekId: 0,
     playing: false,
-    selected: null,
+    selected: [],
+    snapping: true,
+    zoom: 20,
+    clipboard: [],
 
     fail: (error) => set({ error: String(error) }),
 
@@ -173,13 +220,88 @@ export const useStore = create<State>((set, get) => {
       // Jangan buang perubahan jika penyimpanan gagal.
       if (get().save !== "tersimpan" && !(await get().saveNow())) return false;
       await api.setSession(null);
-      set({ open: null, playing: false, selected: null, error: null, busy: [] });
+      set({ open: null, playing: false, selected: [], error: null, busy: [] });
       return true;
     },
 
-    dispatch: (cmd) => change((h) => run(h, cmd)),
-    undo: () => change(undo),
-    redo: () => change(redo),
+    dispatch: (cmd, group) => {
+      const merge = !!group && group === lastGroup;
+      change((h) => run(h, cmd, merge));
+      lastGroup = group ?? null;
+    },
+    endGroup: () => {
+      lastGroup = null;
+    },
+    undo: () => {
+      lastGroup = null;
+      change(undo);
+    },
+    redo: () => {
+      lastGroup = null;
+      change(redo);
+    },
+
+    togglePlay: () => {
+      const { open, playing, time } = get();
+      if (!open) return;
+      const end = docDuration(open.history.doc);
+      if (!playing && time >= end - 0.05) get().seek(0);
+      set({ playing: !playing && end > 0 });
+    },
+
+    splitAtPlayhead: () => {
+      const targets = atPlayhead().map((c) => ({ clipId: c.id, newId: uid() }));
+      get().dispatch({ type: "split", time: get().time, targets });
+    },
+    removeSelected: () => get().dispatch({ type: "remove", clipIds: get().selected }),
+    duplicateSelected: () => {
+      const targets = selection().map(({ clip }) => ({ clipId: clip.id, newId: uid() }));
+      get().dispatch({ type: "duplicate", targets });
+      set({ selected: targets.map((t) => t.newId) });
+    },
+    copySelected: () => {
+      const items = selection();
+      if (items.length) set({ clipboard: items });
+    },
+    paste: () => {
+      const items = get().clipboard.map(({ kind, clip }) => ({ kind, clip: { ...clip, id: uid() } }));
+      if (!items.length) return;
+      get().dispatch({ type: "paste", time: get().time, items });
+      set({ selected: items.map((i) => i.clip.id) });
+    },
+    freezeAtPlayhead: () =>
+      get().dispatch({ type: "freeze", time: get().time, ids: [uid(), uid()], duration: FREEZE_SECONDS }),
+    flipSelected: () => {
+      const items = selection().filter((i) => i.kind === "video");
+      if (!items.length) return;
+      get().dispatch({ type: "updateClips", clipIds: items.map((i) => i.clip.id), patch: { flip: !items[0].clip.flip } });
+    },
+    detachSelected: () => {
+      const targets = selection().map(({ clip }) => ({ clipId: clip.id, newId: uid() }));
+      get().dispatch({ type: "detachAudio", targets });
+    },
+
+    relink: async (mediaId, path) => {
+      const { open } = get();
+      const old = open?.history.doc.media.find((m) => m.id === mediaId);
+      if (!open || !old) return;
+      const info = await api.probeMedia(path);
+      const needed = Math.max(
+        0,
+        ...open.history.doc.tracks
+          .flatMap((t) => t.clips)
+          .filter((c) => c.mediaId === mediaId)
+          .map((c) => c.in + (c.freeze ? 0 : c.duration * c.speed)),
+      );
+      if (info.duration + 0.05 < needed) {
+        throw new Error(`${info.name} lebih pendek daripada bagian yang dipakai di timeline.`);
+      }
+      await api.allowFiles([info.path]);
+      if (get().open?.dir !== open.dir) return;
+      const media: Media = { ...info, id: mediaId, rev: Date.now() };
+      get().dispatch({ type: "relinkMedia", media });
+      prepare(open.dir, media);
+    },
 
     saveNow: async () => {
       window.clearTimeout(saveTimer);
@@ -233,7 +355,8 @@ export const useStore = create<State>((set, get) => {
       proxyQueue = proxyQueue.then(async () => {
         if (get().open?.dir !== dir) return;
         try {
-          setCache(dir, media.id, { proxy: await api.makeProxy(dir, media.id, media.path) });
+          const key = cacheKey(media);
+          setCache(dir, key, { proxy: await api.makeProxy(dir, key, media.path) });
         } catch (e) {
           get().fail(`Proxy ${media.name} gagal dibuat: ${e}`);
         }

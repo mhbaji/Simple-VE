@@ -1,8 +1,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { ExportDialog } from "./components/ExportDialog";
 import { Editor } from "./screens/Editor";
 import { ProjectList } from "./screens/ProjectList";
+import { useExport } from "./state/export";
 import { useStore } from "./state/store";
 import type { Session } from "./types";
 import "./App.css";
@@ -24,8 +26,17 @@ function App() {
     api.getSession().then(setCrashed).then(init).catch(fail);
 
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
-      if (!useStore.getState().open) return;
+      const rendering = useExport.getState().job?.status === "running";
+      if (!useStore.getState().open && !rendering) return;
       event.preventDefault();
+      if (rendering) {
+        if (!window.confirm("Render masih berjalan. Batalkan dan tutup?")) return;
+        await useExport.getState().cancel();
+        // beri waktu FFmpeg berhenti dan file sementara dihapus
+        for (let i = 0; i < 50 && useExport.getState().job?.status === "running"; i++) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }
       const closed = await useStore.getState().closeProject().catch(() => false);
       if (closed || window.confirm("Perubahan terakhir gagal disimpan. Tetap tutup?")) {
         await getCurrentWindow().destroy();
@@ -47,6 +58,7 @@ function App() {
       ) : (
         <ProjectList crashed={crashed} dismissCrash={() => setCrashed(null)} />
       )}
+      <ExportDialog />
     </>
   );
 }

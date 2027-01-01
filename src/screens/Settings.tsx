@@ -1,4 +1,5 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { SHORTCUTS } from "../shortcuts";
 import { useStore } from "../state/store";
 import type { Ratio, Settings } from "../types";
 
@@ -6,6 +7,7 @@ const FOLDERS = [
   ["projectsDir", "Project"],
   ["libraryDir", "Library aset"],
   ["modelsDir", "Model AI"],
+  ["outputDir", "Hasil ekspor"],
 ] as const;
 
 export function SettingsScreen() {
@@ -60,6 +62,15 @@ export function SettingsScreen() {
           </select>
         </label>
         <span className="muted">Project selalu tersimpan otomatis.</span>
+      </section>
+      <section>
+        <h2>Shortcut keyboard</h2>
+        {SHORTCUTS.map(([action, keys]) => (
+          <div className="shortcut" key={action}>
+            <span>{action}</span>
+            <kbd>{keys}</kbd>
+          </div>
+        ))}
       </section>
     </div>
   );

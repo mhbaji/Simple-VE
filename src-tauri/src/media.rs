@@ -20,7 +20,7 @@ pub struct MediaInfo {
     heavy: bool,
 }
 
-fn tool(name: &str) -> Command {
+pub fn tool(name: &str) -> Command {
     let mut cmd = Command::new(name);
     #[cfg(windows)]
     {

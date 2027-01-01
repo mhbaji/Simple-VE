@@ -51,7 +51,14 @@ fn summarize(app: &AppHandle, dir: &Path, project: &Value) -> ProjectSummary {
         .fold(0.0, f64::max);
     let thumb = media
         .iter()
-        .filter_map(|m| project["cache"][m["id"].as_str()?]["thumb"].as_str())
+        .filter_map(|m| {
+            let id = m["id"].as_str()?;
+            let key = match m["rev"].as_u64() {
+                Some(rev) => format!("{id}-{rev}"),
+                None => id.to_string(),
+            };
+            project["cache"][key.as_str()]["thumb"].as_str()
+        })
         .find(|p| allow(app, p))
         .map(String::from);
     ProjectSummary {

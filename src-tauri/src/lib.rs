@@ -1,3 +1,4 @@
+mod export;
 mod media;
 mod project;
 mod settings;
@@ -6,6 +7,7 @@ mod settings;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(export::ExportState::default())
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::save_settings,
@@ -18,6 +20,10 @@ pub fn run() {
             media::probe_media,
             media::make_thumbnail,
             media::make_proxy,
+            export::start_export,
+            export::cancel_export,
+            export::file_exists,
+            export::reveal_file,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan Simple VE");

@@ -10,5 +10,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
 
 // Hanya saat pengembangan: akses state untuk pengujian otomatis.
 if (import.meta.env.DEV) {
-  void import("./state/store").then(({ useStore }) => Object.assign(window, { simpleve: useStore }));
+  void Promise.all([import("./state/store"), import("./state/export")]).then(([s, e]) =>
+    Object.assign(window, { simpleve: s.useStore, simpleveExport: e.useExport }),
+  );
 }

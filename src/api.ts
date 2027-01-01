@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { RenderPlan } from "./render";
 import type { Media, Project, ProjectSummary, Session, Settings } from "./types";
 
 export const api = {
@@ -15,4 +16,8 @@ export const api = {
     invoke<string>("make_thumbnail", { dir, mediaId, path, duration }),
   makeProxy: (dir: string, mediaId: string, path: string) =>
     invoke<string>("make_proxy", { dir, mediaId, path }),
+  startExport: (plan: RenderPlan) => invoke<{ size: number; encoder: string }>("start_export", { plan }),
+  cancelExport: () => invoke<void>("cancel_export"),
+  fileExists: (path: string) => invoke<boolean>("file_exists", { path }),
+  revealFile: (path: string) => invoke<void>("reveal_file", { path }),
 };
