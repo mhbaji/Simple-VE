@@ -12,6 +12,15 @@ export interface Asset {
   duration: number;
 }
 
+export interface Sound {
+  id: string;
+  name: string;
+  kind: "musik" | "efek";
+  file: string;
+  duration: number;
+  prompt: string;
+}
+
 export interface VoiceProfile {
   id: string;
   name: string;
@@ -57,6 +66,13 @@ export const api = {
   deleteAsset: (libraryDir: string, id: string) => invoke<void>("delete_asset", { libraryDir, id }),
   renderAsset: (args: { libraryDir: string; id: string | null; name: string; template: string; params: AssetProps; alpha: boolean }) =>
     invoke<Asset>("render_asset", args),
+  listSounds: (libraryDir: string) => invoke<Sound[]>("list_sounds", { libraryDir }),
+  addSound: (args: { libraryDir: string; source: string; name: string; kind: Sound["kind"]; duration: number; prompt: string }) =>
+    invoke<void>("add_sound", args),
+  renameSound: (libraryDir: string, id: string, name: string) => invoke<void>("rename_sound", { libraryDir, id, name }),
+  deleteSound: (libraryDir: string, id: string) => invoke<void>("delete_sound", { libraryDir, id }),
+  generateSfx: (libraryDir: string, modelDir: string, prompt: string, seconds: number) =>
+    invoke<{ path: string; duration: number }[]>("generate_sfx", { libraryDir, modelDir, prompt, seconds }),
   startExport: (plan: RenderPlan) => invoke<{ size: number; encoder: string }>("start_export", { plan }),
   cancelExport: () => invoke<void>("cancel_export"),
   fileExists: (path: string) => invoke<boolean>("file_exists", { path }),

@@ -1,0 +1,2 @@
+# Tidak ada paket tambahan: mesinnya audiocpp_cli.exe di folder model.
+# Bagian bersama (menjalankan proses, DLL CUDA dari torch, pangkas hening) dari services/tts.

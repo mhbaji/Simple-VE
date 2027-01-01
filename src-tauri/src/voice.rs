@@ -63,8 +63,8 @@ pub fn delete_voice(library_dir: String, id: String) -> Result<(), String> {
     fs::remove_dir_all(profile_dir(&library_dir, &id)?).map_err(|e| e.to_string())
 }
 
-/// Jalankan services/tts dengan satu file pekerjaan; kembalikan isi `result`.
-async fn service(app: AppHandle, job: Value) -> Result<Value, String> {
+/// Jalankan layanan di services/ dengan satu file pekerjaan; kembalikan isi `result`.
+pub(crate) async fn service(app: AppHandle, script: &'static str, job: Value) -> Result<Value, String> {
     let state = app.state::<SttState>();
     if state.running.swap(true, Ordering::SeqCst) {
         return Err("Proses AI lain sedang berjalan.".into());
@@ -75,8 +75,9 @@ async fn service(app: AppHandle, job: Value) -> Result<Value, String> {
         let state = worker.state::<SttState>();
         let file = std::env::temp_dir().join(format!("simpleve-suara-{}.json", stamp()));
         fs::write(&file, job.to_string()).map_err(|e| e.to_string())?;
-        let result = run_job(&state, "tts/voice.py", &[file.as_os_str()], |p| {
-            let _ = worker.emit("voice-progress", p);
+        let result = run_job(&state, script, &[file.as_os_str()], |p| {
+            // "tts/voice.py" → "tts-progress"
+            let _ = worker.emit(&format!("{}-progress", script.split('/').next().unwrap_or_default()), p);
         });
         let _ = fs::remove_file(&file);
         result
@@ -97,7 +98,7 @@ pub async fn create_voice(
     let id = format!("s{}", stamp());
     let dir = profile_dir(&library_dir, &id)?;
     let job = json!({ "mode": "profile", "source": source, "outDir": dir, "modelDir": model_dir });
-    let saved = service(app, job).await.and_then(|result| {
+    let saved = service(app, "tts/voice.py", job).await.and_then(|result| {
         let profile = Profile {
             id: id.clone(),
             name,
@@ -138,7 +139,7 @@ pub async fn speak(
         "reference": profile.reference, "referenceText": profile.reference_text,
         "speed": speed.clamp(0.5, 1.5),
     });
-    service(app, job).await
+    service(app, "tts/voice.py", job).await
 }
 
 /// Simpan rekaman mikrofon (WebM) sebagai WAV di library.

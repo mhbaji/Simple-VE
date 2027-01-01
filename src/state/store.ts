@@ -41,7 +41,7 @@ interface State {
   levels: Levels;
   ensureLevels: () => Promise<void>;
   addText: (style: TextStyle, y: number) => void;
-  addLayer: (mediaId: string) => void;
+  addLayer: (mediaId: string, track?: "music" | "sfx") => void;
 
   init: () => Promise<void>;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
@@ -322,9 +322,9 @@ export const useStore = create<State>((set, get) => {
       get().dispatch({ type: "addText", clipId: id, time: get().time, text: style, y });
       set({ selected: [id], playing: false });
     },
-    addLayer: (mediaId) => {
+    addLayer: (mediaId, track) => {
       const id = uid();
-      get().dispatch({ type: "addLayer", clipId: id, mediaId, time: get().time });
+      get().dispatch({ type: "addLayer", clipId: id, mediaId, time: get().time, track });
       set({ selected: [id] });
     },
 

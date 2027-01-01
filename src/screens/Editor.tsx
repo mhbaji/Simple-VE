@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon";
 import type { IconName } from "../components/Icon";
 import { CaptionPanel, CaptionStylePanel } from "../components/CaptionPanel";
 import { VoicePanel, VoiceSidePanel } from "../components/VoicePanel";
+import { AudioPanel } from "../components/AudioPanel";
 import { AssetPanel } from "../components/AssetPanel";
 import { MediaPanel } from "../components/MediaPanel";
 import { Preview } from "../components/Preview";
@@ -17,7 +18,6 @@ import { useStore } from "../state/store";
 import { SettingsScreen } from "./Settings";
 
 const LATER: [IconName, string, number][] = [
-  ["audio", "Audio", 8],
 ];
 
 const SAVE_TEXT = { tersimpan: "tersimpan otomatis", menyimpan: "menyimpan…", gagal: "gagal menyimpan" };
@@ -26,7 +26,7 @@ export function Editor() {
   const project = useStore((s) => s.open)!;
   const save = useStore((s) => s.save);
   const { undo, redo, closeProject } = useStore.getState();
-  const [page, setPage] = useState<"media" | "text" | "caption" | "voice" | "asset" | "settings">("media");
+  const [page, setPage] = useState<"media" | "text" | "caption" | "voice" | "asset" | "audio" | "settings">("media");
   const { past, future, doc } = project.history;
   const job = useExport((s) => s.job);
   const missing = doc.media.filter((m) => project.missing.includes(m.path));
@@ -75,6 +75,9 @@ export function Editor() {
           <button aria-current={page === "asset"} onClick={() => { useStore.setState({ playing: false }); setPage("asset"); }}>
             <Icon name="asset" size={20} /><span>Aset</span>
           </button>
+          <button aria-current={page === "audio"} onClick={() => setPage("audio")}>
+            <Icon name="audio" size={20} /><span>Audio</span>
+          </button>
           {LATER.map(([icon, label, stage]) => (
             <button key={icon} disabled title={`Tersedia di tahap ${stage}`}>
               <Icon name={icon} size={20} /><span>{label}</span>
@@ -87,6 +90,11 @@ export function Editor() {
         </nav>
         {page === "settings" ? (
           <SettingsScreen />
+        ) : page === "audio" ? (
+          <>
+            <AudioPanel />
+            <Inspector />
+          </>
         ) : page === "asset" ? (
           <AssetPanel onUsed={() => setPage("media")} />
         ) : page === "voice" ? (

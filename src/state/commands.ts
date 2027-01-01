@@ -8,7 +8,7 @@ export type Command =
   | { type: "addMedia"; media: Media[] }
   | { type: "relinkMedia"; media: Media }
   | { type: "addClip"; clipId: string; mediaId: string }
-  | { type: "addLayer"; clipId: string; mediaId: string; time: number }
+  | { type: "addLayer"; clipId: string; mediaId: string; time: number ; track?: "music" | "sfx" }
   | { type: "addText"; clipId: string; time: number; text: TextStyle; y: number }
   | { type: "addCaptions"; items: (Cue & { id: string; words?: Word[] })[]; replace: boolean }
   | { type: "setCaptionTime"; clipId: string; start: number; end: number }
@@ -234,7 +234,7 @@ function apply(doc: Doc, cmd: Command): Doc {
         muted: source.kind === "video",
         zoom: still ? 0.6 : 1,
       };
-      const kind: TrackKind = source.kind === "audio" ? "music" : "overlay";
+      const kind: TrackKind = source.kind === "audio" ? (cmd.track ?? "music") : "overlay";
       return editTracks(doc, (clips, t) => (t.kind === kind ? [...clips, clip] : clips));
     }
     case "addText": {

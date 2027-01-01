@@ -30,7 +30,7 @@ pub struct Asset {
     duration: f64,
 }
 
-fn stamp() -> u128 {
+pub(crate) fn stamp() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or_default()
 }
 

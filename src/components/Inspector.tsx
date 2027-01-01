@@ -1,10 +1,11 @@
+import { api } from "../api";
 import { useState } from "react";
 import { timecode } from "../format";
 import { docDuration } from "../state/commands";
 import { FONTS } from "../textImage";
 import { useStore } from "../state/store";
 import { CleanButtons } from "./CleanButtons";
-import type { ClipProps, Crop, TextStyle } from "../types";
+import type { Clip, ClipProps, Crop, Media, TextStyle } from "../types";
 
 interface SliderProps {
   label: string;
@@ -33,6 +34,24 @@ const SIDES: [keyof Crop, keyof Crop, string][] = [
   ["top", "bottom", "Potong atas"],
   ["bottom", "top", "Potong bawah"],
 ];
+
+/** Di bawah ini dianggap hening (dB, per 50 ms). */
+const SILENCE_DB = -45;
+
+async function trimSilence(clip: Clip, media: Media) {
+  const levels = await api.audioLevels(media.path);
+  const first = Math.floor(clip.in / 0.05);
+  const heard = levels
+    .slice(first, Math.ceil((clip.in + clip.duration * clip.speed) / 0.05))
+    .flatMap((db, i) => (db > SILENCE_DB ? [(first + i) * 0.05] : []));
+  if (!heard.length) return;
+  const at = (source: number) => clip.start + (source - clip.in) / clip.speed;
+  const { dispatch, endGroup } = useStore.getState();
+  // Akhir dulu: memotong awal menggeser posisi klip.
+  dispatch({ type: "trim", clipId: clip.id, edge: "end", time: at(heard.at(-1)! + 0.1) }, "hening");
+  if (heard[0] > clip.in) dispatch({ type: "trim", clipId: clip.id, edge: "start", time: at(heard[0]) }, "hening");
+  endGroup();
+}
 
 export function Inspector() {
   const doc = useStore((s) => s.open)!.history.doc;
@@ -193,6 +212,9 @@ export function Inspector() {
             void useStore.getState().ensureLevels();
           })}
         {!clip.freeze && ids.length === 1 && media?.hasAudio && <CleanButtons clip={clip} media={media} />}
+        {!clip.freeze && ids.length === 1 && media?.kind === "audio" && (
+          <button onClick={() => void trimSilence(clip, media)}>Potong bagian hening</button>
+        )}
         {!clip.freeze && (
           <div className="pair">
             {main && (

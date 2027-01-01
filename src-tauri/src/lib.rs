@@ -3,6 +3,7 @@ mod export;
 mod media;
 mod project;
 mod settings;
+mod sounds;
 mod stt;
 mod voice;
 
@@ -32,6 +33,11 @@ pub fn run() {
             assets::rename_asset,
             assets::delete_asset,
             assets::render_asset,
+            sounds::list_sounds,
+            sounds::add_sound,
+            sounds::rename_sound,
+            sounds::delete_sound,
+            sounds::generate_sfx,
             voice::list_voices,
             voice::create_voice,
             voice::delete_voice,

@@ -33,7 +33,7 @@ export const useVoice = create<State>((set, get) => {
   const work = async (ids: string[], job: () => Promise<void>) => {
     if (get().busy) return;
     set({ busy: { ids, progress: 0 } });
-    const stop = await listen<number>("voice-progress", (e) => set({ busy: { ids, progress: e.payload } }));
+    const stop = await listen<number>("tts-progress", (e) => set({ busy: { ids, progress: e.payload } }));
     try {
       await job();
     } catch (e) {
