@@ -103,8 +103,7 @@ pub(crate) fn run_job(
     args: &[&std::ffi::OsStr],
     progress: impl Fn(f64),
 ) -> Result<Value, String> {
-    // Di build pengembangan layanan ada di sebelah folder src-tauri.
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../services").join(script);
+    let script = crate::paths::root().join("services").join(script);
     let mut cmd = tool("python");
     cmd.env("PYTHONDONTWRITEBYTECODE", "1").arg("-u").arg(script).args(args);
     run_script(state, cmd, progress)

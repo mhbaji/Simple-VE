@@ -6,7 +6,6 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
-    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -105,7 +104,5 @@ pub fn mcp_reply(app: AppHandle, id: u64, reply: String) {
 /// Lokasi skrip jembatan, untuk ditulis di konfigurasi asisten.
 #[tauri::command]
 pub fn mcp_bridge_path() -> String {
-    // Di build pengembangan layanan ada di sebelah folder src-tauri.
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or(Path::new("."));
-    path.join("services").join("mcp").join("bridge.mjs").to_string_lossy().into_owned()
+    crate::paths::root().join("services").join("mcp").join("bridge.mjs").to_string_lossy().into_owned()
 }

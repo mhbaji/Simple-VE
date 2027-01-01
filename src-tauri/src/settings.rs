@@ -32,11 +32,8 @@ impl Default for Settings {
     }
 }
 
-/// Folder data khusus untuk pengujian, hanya berlaku di build debug.
+/// Folder data terpisah untuk pengujian, lewat variabel lingkungan.
 fn test_dir() -> Option<PathBuf> {
-    if !cfg!(debug_assertions) {
-        return None;
-    }
     std::env::var_os("SIMPLEVE_DATA_DIR").map(PathBuf::from)
 }
 

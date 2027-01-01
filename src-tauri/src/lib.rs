@@ -2,6 +2,7 @@ mod assets;
 mod export;
 mod mcp;
 mod media;
+mod paths;
 mod project;
 mod settings;
 mod sounds;
@@ -12,6 +13,7 @@ mod voice;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| Ok(paths::init(app.handle())?))
         .manage(export::ExportState::default())
         .manage(stt::SttState::default())
         .manage(mcp::McpState::default())

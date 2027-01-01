@@ -114,7 +114,9 @@ pub async fn render_asset(
         let job_file = std::env::temp_dir().join(format!("simpleve-aset-{version}.json"));
         fs::write(&job_file, job.to_string()).map_err(|e| e.to_string())?;
         let mut cmd = tool("node");
-        cmd.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../remotion/render.mjs")).arg(&job_file);
+        // Remotion mencari Chrome Headless Shell dari folder kerja.
+        let root = crate::paths::root();
+        cmd.current_dir(&root).arg(root.join("remotion").join("render.mjs")).arg(&job_file);
         let rendered = run_script(&state, cmd, |p| {
             let _ = worker.emit("asset-progress", p);
         });

@@ -8,7 +8,7 @@ Asisten AI bisa mengendalikan Simple VE: membaca project, memotong klip, membuat
 2. Buka Simple VE, masuk ke menu **Atur** (atau **Pengaturan** di daftar project), centang **Izinkan koneksi dari PC ini**.
 3. Di bagian yang sama, tekan **Salin ...** sesuai asisten Anda. Konfigurasi yang disalin sudah berisi lokasi `bridge.mjs` yang benar.
 
-Simple VE harus **sedang terbuka** saat asisten dipakai. Dalam contoh di bawah, ganti `C:\\dev\\Simple VE` jika foldernya lain.
+Simple VE harus **sedang terbuka** saat asisten dipakai. Contoh di bawah memakai folder project (`C:\\dev\\Simple VE`). Pada aplikasi yang dipasang lewat installer, lokasinya `%LOCALAPPDATA%\Simple VE\runtime\services\mcp\bridge.mjs`; tombol **Salin** sudah mengisinya dengan benar.
 
 ## Claude Desktop
 

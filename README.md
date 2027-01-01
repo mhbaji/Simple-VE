@@ -2,18 +2,82 @@
 
 Aplikasi desktop video editing untuk pemakaian sendiri di Windows (GPU NVIDIA).
 
-## Kebutuhan
+## Cara pasang
 
-Node.js, Rust (toolchain MSVC), Microsoft C++ Build Tools, WebView2, dan FFmpeg.
+### 1. Program pendukung
 
-## Menjalankan
+Installer tidak membawa program berikut. Pasang dulu, dan pastikan bisa dipanggil dari Command Prompt (ada di `PATH`).
+
+| Program | Dipakai untuk | Cek |
+|---|---|---|
+| FFmpeg dan ffprobe | impor, preview, ekspor | `ffmpeg -version` |
+| Python 3.13 | auto caption, suara, efek suara | `python --version` |
+| Node.js | generator aset dan sambungan asisten AI | `node --version` |
+| Driver NVIDIA terbaru | render NVENC dan model AI | `nvidia-smi` |
+
+Paket Python:
+
+```
+pip install torch --index-url https://download.pytorch.org/whl/cu128
+pip install faster-whisper==1.2.1 ctranslate2==4.8.5
+```
+
+WebView2 sudah ada di Windows 11.
+
+### 2. Model AI
+
+Model tidak ikut installer. Di menu **Atur**, arahkan **Model AI** ke folder yang berisi:
+
+| Isi folder | Fitur |
+|---|---|
+| `models--mobiuslabsgmbh--faster-whisper-large-v3-turbo` | auto caption |
+| `OmniVoice-GGUF` | voice over dengan suara sendiri (lisensi CC-BY-NC, tidak untuk pemakaian komersial) |
+| `Stable-Audio-3-Small-SFX-GGUF` | efek suara |
+| `tools\audiocpp` | mesin untuk suara dan efek suara |
+
+Di PC pembuatnya folder itu adalah `C:\dev\Simple TS\models`. Editing, caption dari SRT, aset, dan ekspor tetap jalan tanpa model.
+
+### 3. Pasang aplikasi
+
+Jalankan `Simple VE_0.1.0_x64-setup.exe`, lalu buka **Simple VE** dari menu Start. Pemasangan hanya untuk akun Windows Anda, tanpa hak admin.
+
+Installer tidak ditandatangani, jadi Windows SmartScreen bisa menampilkan peringatan: pilih **More info**, lalu **Run anyway**.
+
+Project, library, dan hasil ekspor disimpan di `Documents\SimpleVE` (bisa diubah di menu Atur). Menghapus aplikasi tidak menghapus folder itu.
+
+Sambungan asisten AI: lihat [docs/Sambungan_Asisten_AI.md](docs/Sambungan_Asisten_AI.md). Setelah memasang aplikasi, salin ulang konfigurasinya dari menu Atur, karena lokasi `bridge.mjs` berubah.
+
+## Waktu render
+
+Diukur 1 Januari 2027 dengan aplikasi terpasang di PC pembuatnya (RTX 2050 4 GB), video sumber 1080p sepanjang 30 menit berupa pola uji, ekspor 1080p kualitas standar dengan 704 baris caption tertempel:
+
+| Pekerjaan | Waktu |
+|---|---|
+| Auto caption | 1 menit 53 detik |
+| Ekspor 16:9 | 5 menit 14 detik |
+| Ekspor 9:16 | 5 menit 11 detik |
+
+Hasilnya sekitar 1,7 GB per video. Rekaman kamera, banyak overlay, atau blur bisa membuatnya lebih lama.
+
+## Membuat installer
+
+Selain program di atas, butuh Rust (toolchain MSVC) dan Microsoft C++ Build Tools.
 
 ```
 npm install
+npx remotion browser ensure
+npm run installer
+```
+
+Hasilnya di `src-tauri\target\release\bundle\nsis\`.
+
+## Pengembangan
+
+```
 npm run tauri dev
 ```
 
-Menjalankan tes:
+Tes:
 
 ```
 npm test
@@ -26,6 +90,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 |---|---|
 | `src/` | Tampilan React |
 | `src-tauri/` | Rust |
-| `services/` | Speech to text, OmniVoice, efek suara |
+| `services/` | Speech to text, OmniVoice, efek suara, jembatan MCP |
 | `remotion/` | Template aset |
-| `docs/` | PRD, rencana teknis, desain |
+| `scripts/` | Penyiapan isi installer |
+| `docs/` | PRD, rencana teknis, desain, panduan asisten AI |
