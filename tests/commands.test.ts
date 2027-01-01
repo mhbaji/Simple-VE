@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   applyCommand, docDuration, emptyDoc, newHistory, normalizeDoc, redo, run, undo, videoTrack,
 } from "../src/state/commands.ts";
+import { captionClips } from "../src/state/captions.ts";
+import { formatSrt, parseSrt } from "../src/srt.ts";
 import { buildPlan, fadeLevel, frameSize, place } from "../src/render.ts";
 import { DUCK_GAIN, duckEnvelope, gainAt, speechIntervals } from "../src/ducking.ts";
 import type { Doc, Media } from "../src/types.ts";
@@ -161,4 +163,48 @@ test("musik mengecil hanya saat suara cukup keras", () => {
   assert.equal(gainAt(envelope, 0), 1);
   assert.equal(gainAt(envelope, 1.5), DUCK_GAIN);
   assert.equal(gainAt(envelope, 5), 1);
+});
+
+const cues = (list: [number, number, string][]) => list.map(([start, end, text], i) => ({ id: `c${i}`, start, end, text }));
+const captionsOf = (doc: ReturnType<typeof layered>) =>
+  captionClips(doc).map((c) => [+c.start.toFixed(2), +(c.start + c.duration).toFixed(2), c.caption]);
+
+test("SRT dibaca dan ditulis kembali", () => {
+  const srt = "\uFEFF1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Halo</i>\r\nsemua\r\n\r\n2\n00:01:00.2 --> 00:01:01.000\nDua\n\nrusak\n";
+  const parsed = parseSrt(srt);
+  assert.deepEqual(parsed, [{ start: 1, end: 2.5, text: "Halo\nsemua" }, { start: 60.2, end: 61, text: "Dua" }]);
+  assert.deepEqual(parseSrt(formatSrt(parsed)), parsed);
+});
+
+test("caption mengikuti potongan video", () => {
+  let doc = twoClips().doc; // a: 0-4, b: 4-10
+  doc = applyCommand(doc, { type: "addCaptions", items: cues([[1, 2, "satu"], [5, 7, "dua"]]), replace: true });
+  assert.equal(docDuration(doc), 10);
+  const ids = videoTrack(doc).clips.map((c) => c.id);
+  // urutan klip ditukar
+  assert.deepEqual(captionsOf(applyCommand(doc, { type: "moveClip", clipId: ids[1], toIndex: 0 })),
+    [[1, 3, "dua"], [7, 8, "satu"]]);
+  // klip pertama dihapus: captionnya ikut hilang, yang lain maju
+  assert.deepEqual(captionsOf(applyCommand(doc, { type: "remove", clipIds: [ids[0]] })), [[1, 3, "dua"]]);
+  // split tidak mengubah waktu; membuang potongan awal menggeser caption
+  const cut = applyCommand(doc, { type: "split", time: 1.5, targets: [{ clipId: ids[0], newId: "x" }] });
+  assert.deepEqual(captionsOf(cut), [[1, 2, "satu"], [5, 7, "dua"]]);
+  assert.deepEqual(captionsOf(applyCommand(cut, { type: "remove", clipIds: [ids[0]] })), [[0, 0.5, "satu"], [3.5, 5.5, "dua"]]);
+  // dipercepat 2x
+  assert.deepEqual(captionsOf(applyCommand(doc, { type: "setSpeed", clipIds: [ids[0]], speed: 2 })),
+    [[0.5, 1, "satu"], [3, 5, "dua"]]);
+});
+
+test("caption digabung, dipisah, dan masuk rencana ekspor", () => {
+  let doc = twoClips().doc;
+  doc = applyCommand(doc, { type: "addCaptions", items: cues([[1, 3, "satu dua"], [3, 4, "tiga"], [9, 20, "ekor"]]), replace: true });
+  const merged = applyCommand(doc, { type: "mergeCaption", clipId: "c0" });
+  assert.deepEqual(captionsOf(merged)[0], [1, 4, "satu dua tiga"]);
+  const parts = applyCommand(doc, { type: "split", time: 2, targets: [{ clipId: "c0", newId: "n" }] });
+  assert.deepEqual(captionsOf(parts).slice(0, 2), [[1, 2, "satu"], [2, 3, "dua"]]);
+
+  const plan = buildPlan(doc, { resolution: 720, fps: 30, quality: "hemat", encoder: "cpu", output: "x.mp4" },
+    { captions: (texts) => ({ images: ["", ...texts], top: 5 }) });
+  assert.deepEqual(plan.captions.sequence.map((s) => [s.image, s.frames]), [[0, 30], [1, 60], [2, 30], [0, 150], [3, 30]]);
+  assert.equal(plan.frames, 300);
 });

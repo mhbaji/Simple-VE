@@ -15,6 +15,19 @@ export interface TextStyle {
   backgroundColor: string;
 }
 
+export interface CaptionStyle {
+  font: string;
+  size: number;
+  color: string;
+  bold: boolean;
+  background: boolean;
+  backgroundColor: string;
+  /** Geseran dari tengah bingkai, sebagai pecahan tinggi. */
+  y: number;
+  /** Tempel ke video saat ekspor. */
+  burnIn: boolean;
+}
+
 export interface Media {
   id: string;
   kind: MediaKind;
@@ -56,6 +69,8 @@ export interface ClipProps {
   duck: boolean;
   /** Hanya untuk klip teks (tanpa media). */
   text?: TextStyle;
+  /** Hanya untuk klip di track caption; gayanya satu untuk semua (Doc.captionStyle). */
+  caption?: string;
 }
 
 export interface Clip extends ClipProps {
@@ -86,6 +101,7 @@ export interface Doc {
   ratio: Ratio;
   media: Media[];
   tracks: Track[];
+  captionStyle: CaptionStyle;
 }
 
 /** File turunan yang bisa dibuat ulang, di luar undo/redo. */

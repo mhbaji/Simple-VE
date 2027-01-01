@@ -106,6 +106,20 @@ pub struct Layer {
 }
 
 #[derive(Deserialize, Clone)]
+pub struct Cue {
+    image: usize,
+    frames: u64,
+}
+
+/// Semua caption sebagai satu deretan gambar, supaya hanya butuh satu input FFmpeg.
+#[derive(Deserialize, Clone)]
+pub struct Captions {
+    images: Vec<String>,
+    top: i64,
+    sequence: Vec<Cue>,
+}
+
+#[derive(Deserialize, Clone)]
 pub struct AudioPiece {
     #[serde(flatten)]
     piece: Piece,
@@ -129,6 +143,7 @@ pub struct Plan {
     audio: Vec<AudioPiece>,
     layers: Vec<Layer>,
     envelope: Vec<(f64, f64)>,
+    captions: Captions,
 }
 
 #[derive(Serialize, Clone)]
@@ -296,7 +311,45 @@ fn add_layers(cmd: &mut Command, plan: &Plan, work: &Path, start: u64, length: u
         current = format!("o{i}");
         input += 1;
     }
+    if let Some(list) = caption_list(&plan.captions.sequence, plan.fps, start, length) {
+        let file = work.join(format!("captions{start}.txt"));
+        // Kegagalan menulis akan terlihat sebagai error FFmpeg "file tidak ditemukan".
+        let _ = fs::write(&file, list);
+        cmd.args(["-safe", "0", "-f", "concat", "-i"]).arg(&file);
+        graph += &format!(
+            ";[{input}:v:0]fps={}:start_time=0,format=rgba,trim=end_frame={length},setpts=PTS-STARTPTS[cc];[{current}][cc]overlay=x=0:y={}:eof_action=pass[oc]",
+            plan.fps, plan.captions.top
+        );
+        current = "oc".into();
+    }
     graph + &format!(";[{current}]format=yuv420p[v]")
+}
+
+/// Daftar gambar caption untuk potongan mulai `start` sepanjang `length` frame;
+/// None jika potongan itu tidak punya caption.
+fn caption_list(sequence: &[Cue], fps: u32, start: u64, length: u64) -> Option<String> {
+    let mut list = String::from("ffconcat version 1.0\n");
+    let mut at = 0;
+    let mut last = 0;
+    let mut visible = false;
+    for cue in sequence {
+        let from = at.max(start);
+        let to = (at + cue.frames).min(start + length);
+        at += cue.frames;
+        if from >= to {
+            continue;
+        }
+        visible |= cue.image > 0;
+        last = cue.image;
+        // option framerate membuat batas waktunya tepat per frame.
+        list += &format!(
+            "file cap{}.png\noption framerate {fps}\nduration {:.6}\n",
+            cue.image,
+            (to - from) as f64 / fps as f64
+        );
+    }
+    list += &format!("file cap{last}.png\noption framerate {fps}\n");
+    visible.then_some(list)
 }
 
 /// Gain musik sebagai audio, dikalikan dengan suara musik.
@@ -430,6 +483,12 @@ fn render(
             .decode(&layer.png)
             .map_err(|e| e.to_string())?;
         fs::write(work.join(format!("layer{i}.png")), png).map_err(|e| e.to_string())?;
+    }
+    for (i, image) in plan.captions.images.iter().enumerate() {
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(image)
+            .map_err(|e| e.to_string())?;
+        fs::write(work.join(format!("cap{i}.png")), png).map_err(|e| e.to_string())?;
     }
     for (i, part) in plan.segments.iter().enumerate() {
         let name = format!("seg{i:05}.mov");
@@ -635,5 +694,15 @@ mod tests {
     fn warna_tidak_sah_jadi_hitam() {
         assert_eq!(color("#ff8800"), "0xff8800");
         assert_eq!(color("red;movie=x"), "0x000000");
+    }
+
+    #[test]
+    fn daftar_caption_dipotong_per_segmen() {
+        let cue = |image, frames| Cue { image, frames };
+        let sequence = [cue(0, 30), cue(1, 60), cue(0, 30)];
+        // potongan di tengah caption: hanya sisa 30 frame
+        let list = caption_list(&sequence, 30, 60, 60).unwrap();
+        assert!(list.contains("file cap1.png\noption framerate 30\nduration 1.000000\nfile cap0.png"));
+        assert!(caption_list(&sequence, 30, 90, 30).is_none());
     }
 }

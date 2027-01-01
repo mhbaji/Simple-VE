@@ -17,6 +17,8 @@ export const api = {
   makeProxy: (dir: string, mediaId: string, path: string) =>
     invoke<string>("make_proxy", { dir, mediaId, path }),
   audioLevels: (path: string) => invoke<number[]>("audio_levels", { path }),
+  readSrt: (path: string) => invoke<string>("read_srt", { path }),
+  writeSrt: (path: string, content: string) => invoke<void>("write_srt", { path, content }),
   startExport: (plan: RenderPlan) => invoke<{ size: number; encoder: string }>("start_export", { plan }),
   cancelExport: () => invoke<void>("cancel_export"),
   fileExists: (path: string) => invoke<boolean>("file_exists", { path }),

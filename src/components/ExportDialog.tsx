@@ -3,7 +3,8 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { duckEnvelope, speechIntervals } from "../ducking";
-import { renderText } from "../textImage";
+import { renderCaptions, renderText } from "../textImage";
+import { captionSrt } from "../captionFile";
 import { short } from "../format";
 import { buildPlan, estimateBytes, QUALITY } from "../render";
 import type { ExportOptions } from "../render";
@@ -37,6 +38,8 @@ function ExportForm() {
     quality: "standar",
     encoder: "nvenc",
   });
+  const [withSrt, setWithSrt] = useState(false);
+  const captions = captionSrt(doc);
   const set = (patch: Partial<typeof options>) => setOptions({ ...options, ...patch });
 
   const duration = docDuration(doc);
@@ -44,13 +47,19 @@ function ExportForm() {
   const missing = doc.media.filter((m) => used.has(m.id) && project.missing.includes(m.path));
   const badName = !name.trim() || /[\\/:*?"<>|]/.test(name);
 
+  // Folder ekspor mungkin belum ada saat SRT ditulis lebih dulu; Rust membuatnya.
   const render = async () => {
     const file = /\.mp4$/i.test(name) ? name.trim() : `${name.trim()}.mp4`;
     const output = `${settings.outputDir}\\${file}`;
     if ((await api.fileExists(output)) && !window.confirm(`${file} sudah ada. Timpa?`)) return;
+    if (withSrt && captions) {
+      const srt = output.replace(/\.mp4$/i, ".srt");
+      if ((await api.fileExists(srt)) && !window.confirm(`${file.replace(/\.mp4$/i, ".srt")} sudah ada. Timpa?`)) return;
+      await api.writeSrt(srt, captions);
+    }
     await useStore.getState().ensureLevels();
     const envelope = duckEnvelope(speechIntervals(doc, useStore.getState().levels));
-    void start(buildPlan(doc, { ...options, output }, { envelope, text: renderText })).catch(fail);
+    void start(buildPlan(doc, { ...options, output }, { envelope, text: renderText, captions: renderCaptions })).catch(fail);
   };
 
   return (
@@ -106,6 +115,19 @@ function ExportForm() {
           </button>
         ))}
       </div>
+      {captions && (
+        <div>
+          <label className="check">
+            <input type="checkbox" checked={doc.captionStyle.burnIn}
+              onChange={(e) => dispatch({ type: "setCaptionStyle", patch: { burnIn: e.target.checked } })} />
+            Tempel caption ke video (burn-in)
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={withSrt} onChange={(e) => setWithSrt(e.target.checked)} />
+            Simpan juga file SRT
+          </label>
+        </div>
+      )}
       {missing.length > 0 && (
         <p className="warn">Hubungkan ulang dulu: {missing.map((m) => m.name).join(", ")}</p>
       )}

@@ -6,6 +6,7 @@ import { clipToEnd, fadeLevel, place, rotatedSize } from "../render";
 import { docDuration, videoTrack } from "../state/commands";
 import { cacheKey, useStore } from "../state/store";
 import type { Clip, Media } from "../types";
+import { CaptionOverlay } from "./CaptionOverlay";
 import { Layers } from "./Layers";
 import { useFollow, useSource } from "./follow";
 import { Icon } from "./Icon";
@@ -210,6 +211,7 @@ export function Preview() {
             </div>
           </div>
           <Layers size={size} grid={grid} />
+          <CaptionOverlay size={size} />
           {message && <p className="frame-message">{message}</p>}
           {grid && (
             <>

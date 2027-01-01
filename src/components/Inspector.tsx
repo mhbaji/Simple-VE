@@ -42,13 +42,14 @@ export function Inspector() {
   const found = doc.tracks.flatMap((t) => t.clips.filter((c) => selected.includes(c.id)).map((c) => ({ track: t, clip: c })));
   const first = found[0];
   const media = first && doc.media.find((m) => m.id === first.clip.mediaId);
-  if (!first || (!media && !first.clip.text)) {
+  if (!first || (!media && !first.clip.text && first.clip.caption === undefined)) {
     return <aside className="inspector"><p className="muted">Pilih klip di timeline.</p></aside>;
   }
   const { clip, track } = first;
   const ids = found.map((f) => f.clip.id);
   const main = track.kind === "video";
   const text = clip.text;
+  const caption = clip.caption !== undefined;
   const picture = main || (track.kind === "overlay" && !text);
   const still = clip.freeze && !main; // gambar dan teks: lamanya bisa diatur
 
@@ -78,13 +79,20 @@ export function Inspector() {
 
   return (
     <aside className="inspector">
-      <h2>{ids.length > 1 ? `${ids.length} klip dipilih` : text ? "Pengaturan teks" : `Klip: ${media!.name}`}</h2>
+      <h2>{ids.length > 1 ? `${ids.length} klip dipilih` : caption ? "Caption" : text ? "Pengaturan teks" : `Klip: ${media!.name}`}</h2>
       {ids.length === 1 && (
         <p className="muted">
           {timecode(clip.start)} · {clip.duration.toFixed(2)} dtk{picture && ` · ${media!.width} × ${media!.height}`}
         </p>
       )}
       <fieldset disabled={track.locked}>
+        {caption && ids.length === 1 && (
+          <>
+            <textarea aria-label="Teks caption" rows={2} value={clip.caption}
+              onChange={(e) => set({ caption: e.target.value }, "caption")} onBlur={useStore.getState().endGroup} />
+            <p className="muted">Gaya caption diatur di menu Caption.</p>
+          </>
+        )}
         {text && ids.length === 1 && (
           <>
             <textarea aria-label="Isi teks" rows={2} value={text.content}
@@ -172,10 +180,12 @@ export function Inspector() {
             </button>
           </>
         )}
-        <div className="pair">
-          {fade("fadeIn", "Fade masuk")}
-          {fade("fadeOut", "Fade keluar")}
-        </div>
+        {!caption && (
+          <div className="pair">
+            {fade("fadeIn", "Fade masuk")}
+            {fade("fadeOut", "Fade keluar")}
+          </div>
+        )}
         {track.kind === "music" &&
           check("Kecilkan otomatis saat ada suara bicara", clip.duck, (duck) => {
             set({ duck });

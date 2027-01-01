@@ -1,6 +1,8 @@
 // Semua aksi edit lewat sini. Perintah berupa data biasa supaya tombol dan
 // asisten AI (tahap 10) memakai jalur yang sama.
-import type { Clip, ClipProps, Doc, Media, Ratio, TextStyle, Track, TrackKind } from "../types";
+import type { CaptionStyle, Clip, ClipProps, Doc, Media, Ratio, TextStyle, Track, TrackKind } from "../types";
+import type { Cue } from "../srt";
+import { captionClips, defaultCaptionStyle, followVideo } from "./captions.ts";
 
 export type Command =
   | { type: "addMedia"; media: Media[] }
@@ -8,6 +10,10 @@ export type Command =
   | { type: "addClip"; clipId: string; mediaId: string }
   | { type: "addLayer"; clipId: string; mediaId: string; time: number }
   | { type: "addText"; clipId: string; time: number; text: TextStyle; y: number }
+  | { type: "addCaptions"; items: (Cue & { id: string })[]; replace: boolean }
+  | { type: "setCaptionTime"; clipId: string; start: number; end: number }
+  | { type: "mergeCaption"; clipId: string }
+  | { type: "setCaptionStyle"; patch: Partial<CaptionStyle> }
   | { type: "moveClip"; clipId: string; toIndex: number }
   | { type: "moveLayer"; clipId: string; start: number }
   | { type: "split"; time: number; targets: { clipId: string; newId: string }[] }
@@ -68,13 +74,14 @@ const emptyTrack = (kind: TrackKind): Track => ({
 });
 
 export function emptyDoc(ratio: Ratio): Doc {
-  return { ratio, media: [], tracks: TRACK_KINDS.map(emptyTrack) };
+  return { ratio, media: [], tracks: TRACK_KINDS.map(emptyTrack), captionStyle: defaultCaptionStyle() };
 }
 
 /** Lengkapi project lama yang belum punya properti baru. */
 export function normalizeDoc(doc: Doc): Doc {
   return {
     ...doc,
+    captionStyle: { ...defaultCaptionStyle(), ...doc.captionStyle },
     media: doc.media.map((m) => ({ ...m, kind: m.kind ?? "video" })),
     tracks: TRACK_KINDS.map((kind) => {
       const track = doc.tracks.find((t) => t.kind === kind) ?? emptyTrack(kind);
@@ -88,10 +95,10 @@ export function normalizeDoc(doc: Doc): Doc {
 
 export const videoTrack = (doc: Doc): Track => doc.tracks.find((t) => t.kind === "video")!;
 
-/** Lama hasil. Musik tidak memperpanjang video; kelebihannya dipotong. */
+/** Lama hasil. Musik dan caption tidak memperpanjang video; kelebihannya dipotong. */
 export function docDuration(doc: Doc): number {
   const ends = (tracks: Track[]) => tracks.flatMap((t) => t.clips.map((c) => c.start + c.duration));
-  const others = ends(doc.tracks.filter((t) => t.kind !== "music"));
+  const others = ends(doc.tracks.filter((t) => t.kind !== "music" && t.kind !== "caption"));
   return Math.max(0, ...(others.length ? others : ends(doc.tracks)));
 }
 
@@ -155,6 +162,14 @@ function patchClip(clip: Clip, patch: Partial<Clip>): Clip {
   return same ? clip : { ...clip, ...patch };
 }
 
+/** Bagi teks menurut perbandingan waktu, di batas kata. */
+function splitText(text: string, share: number): [string, string] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return [text, text];
+  const at = Math.max(1, Math.min(words.length - 1, Math.round(words.length * share)));
+  return [words.slice(0, at).join(" "), words.slice(at).join(" ")];
+}
+
 function insertAt(track: Track, clips: Clip[], added: Clip[], time: number): Clip[] {
   if (track.kind !== "video") {
     // Klip audio bebas: pertahankan jarak antar klip yang disalin.
@@ -167,6 +182,11 @@ function insertAt(track: Track, clips: Clip[], added: Clip[], time: number): Cli
 
 /** Mengembalikan dokumen yang sama jika perintah tidak mengubah apa pun. */
 export function applyCommand(doc: Doc, cmd: Command): Doc {
+  const next = apply(doc, cmd);
+  return next === doc ? doc : followVideo(doc, next);
+}
+
+function apply(doc: Doc, cmd: Command): Doc {
   const media = (id: string) => doc.media.find((m) => m.id === id);
 
   switch (cmd.type) {
@@ -217,6 +237,48 @@ export function applyCommand(doc: Doc, cmd: Command): Doc {
       };
       return editTracks(doc, (clips, t) => (t.kind === "overlay" ? [...clips, clip] : clips));
     }
+    case "addCaptions": {
+      const added = cmd.items.map((i) => ({
+        ...newClip(i.id, "", Math.max(MIN_CLIP, i.end - i.start)),
+        start: Math.max(0, i.start),
+        freeze: true,
+        caption: i.text,
+      }));
+      return editTracks(doc, (clips, t) =>
+        t.kind === "caption" && (added.length || (cmd.replace && clips.length))
+          ? [...(cmd.replace ? [] : clips), ...added]
+          : clips,
+      );
+    }
+    case "setCaptionTime": {
+      const start = Math.max(0, cmd.start);
+      return editTracks(doc, (clips, t) =>
+        t.kind === "caption"
+          ? mapClips(clips, (c) =>
+              c.id === cmd.clipId ? patchClip(c, { start, duration: Math.max(MIN_CLIP, cmd.end - start) }) : c,
+            )
+          : clips,
+      );
+    }
+    case "mergeCaption": {
+      const sorted = captionClips(doc);
+      const index = sorted.findIndex((c) => c.id === cmd.clipId);
+      const next = sorted[index + 1];
+      if (index < 0 || !next) return doc;
+      const first = sorted[index];
+      const end = Math.max(first.start + first.duration, next.start + next.duration);
+      return editTracks(doc, (clips, t) =>
+        t.kind === "caption"
+          ? clips.flatMap((c) =>
+              c.id === next.id ? [] : c === first ? [{ ...c, duration: end - c.start, caption: `${c.caption} ${next.caption}` }] : [c],
+            )
+          : clips,
+      );
+    }
+    case "setCaptionStyle": {
+      const style = { ...doc.captionStyle, ...cmd.patch };
+      return JSON.stringify(style) === JSON.stringify(doc.captionStyle) ? doc : { ...doc, captionStyle: style };
+    }
     case "moveClip":
       return editTracks(doc, (clips, t) => {
         const from = clips.findIndex((c) => c.id === cmd.clipId);
@@ -238,7 +300,11 @@ export function applyCommand(doc: Doc, cmd: Command): Doc {
       return editTracks(doc, (clips) =>
         mapClips(clips, (c) => {
           const target = cmd.targets.find((t) => t.clipId === c.id);
-          return (target && cut(c, cmd.time, target.newId)) || c;
+          const parts = target && cut(c, cmd.time, target.newId);
+          if (!parts) return c;
+          if (c.caption === undefined) return parts;
+          const [first, second] = splitText(c.caption, parts[0].duration / c.duration);
+          return [{ ...parts[0], caption: first }, { ...parts[1], caption: second }];
         }),
       );
     case "trim":
@@ -267,7 +333,7 @@ export function applyCommand(doc: Doc, cmd: Command): Doc {
     case "paste":
       return editTracks(doc, (clips, track) => {
         const added = cmd.items
-          .filter((i) => i.kind === track.kind && (i.clip.text || media(i.clip.mediaId)))
+          .filter((i) => i.kind === track.kind && (i.clip.text || i.clip.caption !== undefined || media(i.clip.mediaId)))
           .map((i) => i.clip);
         return added.length ? insertAt(track, clips, added, cmd.time) : clips;
       });

@@ -21,6 +21,8 @@ pub fn run() {
             media::make_thumbnail,
             media::make_proxy,
             media::audio_levels,
+            project::read_srt,
+            project::write_srt,
             export::start_export,
             export::cancel_export,
             export::file_exists,

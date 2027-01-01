@@ -1,6 +1,7 @@
 // Teks digambar di kanvas pada ukuran hasil ekspor. Preview menampilkan gambar
 // yang sama (diperkecil), jadi posisi dan pemenggalan barisnya pasti sama.
-import type { TextStyle } from "./types";
+import { captionTextStyle } from "./state/captions";
+import type { CaptionStyle, TextStyle } from "./types";
 
 export const FONTS = ["Segoe UI", "Arial", "Verdana", "Georgia", "Times New Roman", "Impact", "Consolas", "Comic Sans MS"];
 
@@ -26,12 +27,16 @@ export function textImage(style: TextStyle, frame: { width: number; height: numb
   const cached = cache.get(key);
   if (cached) return cached;
 
-  const px = (style.size * Math.min(frame.width, frame.height)) / 500;
-  const font = `${style.bold ? 800 : 400} ${px}px "${style.font}", sans-serif`;
+  const short = Math.min(frame.width, frame.height);
+  const px = (style.size * short) / 500;
+  const fontAt = (size: number) => `${style.bold ? 800 : 400} ${size}px "${style.font}", sans-serif`;
+  const font = fontAt(px);
   const canvas = document.createElement("canvas");
   let ctx = canvas.getContext("2d")!;
+  // Baris dipenggal pada ukuran acuan 1080p, supaya sama di semua resolusi ekspor.
+  ctx.font = fontAt((style.size * 1080) / 500);
+  const lines = wrap(ctx, style.content || " ", ((frame.width * 1080) / short) * 0.9);
   ctx.font = font;
-  const lines = wrap(ctx, style.content || " ", frame.width * 0.9);
   const pad = px * 0.3;
   const lineHeight = px * 1.25;
   const even = (n: number) => Math.ceil(n / 2) * 2;
@@ -98,3 +103,19 @@ export const TEXT_PRESETS: { label: string; y: number; style: TextStyle }[] = (
     backgroundColor: "#101216",
   },
 }));
+
+/** Caption untuk ekspor: satu pita selebar bingkai per teks; gambar pertama kosong. */
+export function renderCaptions(texts: string[], style: CaptionStyle, frame: { width: number; height: number }) {
+  const images = texts.map((t) => textImage(captionTextStyle(style, t), frame));
+  const height = Math.max(...images.map((i) => i.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = frame.width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  const draw = (image?: HTMLCanvasElement) => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (image) ctx.drawImage(image, (frame.width - image.width) / 2, (height - image.height) / 2);
+    return canvas.toDataURL("image/png").split(",")[1];
+  };
+  return { images: [draw(), ...images.map(draw)], top: Math.round((frame.height - height) / 2 + style.y * frame.height) };
+}

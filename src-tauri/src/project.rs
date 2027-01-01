@@ -126,6 +126,45 @@ pub fn get_session(app: AppHandle) -> Result<Option<Session>, String> {
         .and_then(|t| serde_json::from_str(&t).ok()))
 }
 
+fn require_srt(path: &str) -> Result<&Path, String> {
+    let file = Path::new(path);
+    match file.extension() {
+        Some(e) if e.eq_ignore_ascii_case("srt") => Ok(file),
+        _ => Err("Hanya file .srt".into()),
+    }
+}
+
+/// SRT lama sering bukan UTF-8; kenali UTF-16, sisanya dianggap Latin-1.
+fn decode_text(bytes: Vec<u8>) -> String {
+    if let [a @ (0xFF | 0xFE), 0xFF | 0xFE, rest @ ..] = bytes.as_slice() {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| if *a == 0xFF { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    String::from_utf8(bytes).unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect())
+}
+
+#[tauri::command]
+pub fn read_srt(path: String) -> Result<String, String> {
+    let file = require_srt(&path)?;
+    let meta = fs::metadata(file).map_err(|e| format!("SRT tidak bisa dibuka: {e}"))?;
+    if meta.len() > 5_000_000 {
+        return Err("File SRT terlalu besar".into());
+    }
+    fs::read(file).map(decode_text).map_err(|e| format!("SRT tidak bisa dibaca: {e}"))
+}
+
+#[tauri::command]
+pub fn write_srt(path: String, content: String) -> Result<(), String> {
+    let file = require_srt(&path)?;
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(file, content).map_err(|e| format!("SRT tidak bisa disimpan: {e}"))
+}
+
 /// Izinkan tampilan membaca file yang dipakai project; kembalikan yang tidak ditemukan.
 #[tauri::command]
 pub fn allow_files(app: AppHandle, paths: Vec<String>) -> Vec<String> {

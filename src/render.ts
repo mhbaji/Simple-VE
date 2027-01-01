@@ -1,7 +1,8 @@
 // Hitungan gambar dan waktu yang dipakai bersama oleh preview dan ekspor,
 // supaya hasil ekspor sama dengan yang terlihat.
+import { activeCaption, captionClips } from "./state/captions.ts";
 import { docDuration } from "./state/commands.ts";
-import type { Clip, Crop, Doc, Media, Ratio, TextStyle } from "./types.ts";
+import type { CaptionStyle, Clip, Crop, Doc, Media, Ratio, TextStyle } from "./types.ts";
 
 export interface Placement {
   /** Posisi dan ukuran gambar (setelah crop) di dalam bingkai. */
@@ -112,6 +113,20 @@ export interface Layer {
   fadeOut: number;
 }
 
+/** Semua caption sebagai satu deretan gambar sepanjang video. */
+export interface Captions {
+  /** PNG base64 selebar bingkai; yang pertama kosong. */
+  images: string[];
+  top: number;
+  sequence: { image: number; frames: number }[];
+}
+
+export type CaptionRenderer = (
+  texts: string[],
+  style: CaptionStyle,
+  frame: { width: number; height: number },
+) => { images: string[]; top: number };
+
 export interface AudioPiece extends Piece {
   duck: boolean;
   /** Posisi di hasil (sampel 48 kHz). */
@@ -134,6 +149,7 @@ export interface RenderPlan {
   layers: Layer[];
   /** [detik, penguatan] untuk musik yang mengecil. */
   envelope: [number, number][];
+  captions: Captions;
 }
 
 /** Gambar teks (PNG base64) dan posisinya di bingkai. */
@@ -158,7 +174,7 @@ export const layerOrder = (clips: Clip[]): Clip[] => [...clips.filter((c) => !c.
 export function buildPlan(
   doc: Doc,
   options: ExportOptions,
-  extra: { envelope?: [number, number][]; text?: TextRenderer } = {},
+  extra: { envelope?: [number, number][]; text?: TextRenderer; captions?: CaptionRenderer } = {},
 ): RenderPlan {
   const { fps } = options;
   const frame = frameSize(doc.ratio, options.resolution);
@@ -212,7 +228,7 @@ export function buildPlan(
   const audio: AudioPiece[] = doc.tracks
     .filter((t) => t.kind !== "video" && !t.muted)
     .flatMap((t) => t.clips.map((c) => ({ kind: t.kind, clip: t.kind === "music" ? clipToEnd(c, end) : c })))
-    .filter(({ clip }) => !clip.text && clip.duration > 0)
+    .filter(({ clip }) => !clip.text && clip.caption === undefined && clip.duration > 0)
     .map(({ kind, clip }) => ({
       ...piece(clip, false),
       delay: Math.round(clip.start * SAMPLE_RATE),
@@ -273,6 +289,29 @@ export function buildPlan(
   const total = Math.max(videoFrames, at(end));
   if (total > videoFrames) segments.push({ frames: total - videoFrames, blank: true });
 
+  const captionTrack = doc.tracks.find((t) => t.kind === "caption")!;
+  let captions: Captions = { images: [], top: 0, sequence: [] };
+  if (extra.captions && doc.captionStyle.burnIn && !captionTrack.hidden) {
+    // Batas dalam frame, dengan aturan "caption aktif" yang sama seperti preview.
+    const framed = captionClips(doc)
+      .filter((c) => c.caption?.trim())
+      .map((c) => ({ ...c, start: at(c.start), duration: at(c.start + c.duration) - at(c.start) }))
+      .filter((c) => c.start < total && c.duration > 0);
+    const texts = [...new Set(framed.map((c) => c.caption!))];
+    const edges = [...new Set([0, total, ...framed.flatMap((c) => [c.start, Math.min(total, c.start + c.duration)])])]
+      .sort((a, b) => a - b);
+    const sequence: Captions["sequence"] = [];
+    for (let i = 0; i + 1 < edges.length; i++) {
+      const active = activeCaption(framed, edges[i]);
+      const image = active ? texts.indexOf(active.caption!) + 1 : 0;
+      const frames = edges[i + 1] - edges[i];
+      const last = sequence.at(-1);
+      if (last?.image === image) last.frames += frames;
+      else sequence.push({ image, frames });
+    }
+    if (texts.length) captions = { ...extra.captions(texts, doc.captionStyle, frame), sequence };
+  }
+
   return {
     output: options.output,
     encoder: options.encoder,
@@ -285,5 +324,6 @@ export function buildPlan(
     audio,
     layers,
     envelope: extra.envelope ?? [],
+    captions,
   };
 }

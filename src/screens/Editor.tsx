@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Icon } from "../components/Icon";
 import type { IconName } from "../components/Icon";
+import { CaptionPanel, CaptionStylePanel } from "../components/CaptionPanel";
 import { MediaPanel } from "../components/MediaPanel";
 import { Preview } from "../components/Preview";
 import { TextPanel } from "../components/TextPanel";
@@ -14,7 +15,6 @@ import { useStore } from "../state/store";
 import { SettingsScreen } from "./Settings";
 
 const LATER: [IconName, string, number][] = [
-  ["caption", "Caption", 4],
   ["voice", "Suara", 6],
   ["audio", "Audio", 8],
   ["asset", "Aset", 7],
@@ -26,7 +26,7 @@ export function Editor() {
   const project = useStore((s) => s.open)!;
   const save = useStore((s) => s.save);
   const { undo, redo, closeProject } = useStore.getState();
-  const [page, setPage] = useState<"media" | "text" | "settings">("media");
+  const [page, setPage] = useState<"media" | "text" | "caption" | "settings">("media");
   const { past, future, doc } = project.history;
   const job = useExport((s) => s.job);
   const missing = doc.media.filter((m) => project.missing.includes(m.path));
@@ -66,6 +66,9 @@ export function Editor() {
           <button aria-current={page === "text"} onClick={() => setPage("text")}>
             <Icon name="text" size={20} /><span>Teks</span>
           </button>
+          <button aria-current={page === "caption"} onClick={() => setPage("caption")}>
+            <Icon name="caption" size={20} /><span>Caption</span>
+          </button>
           {LATER.map(([icon, label, stage]) => (
             <button key={icon} disabled title={`Tersedia di tahap ${stage}`}>
               <Icon name={icon} size={20} /><span>{label}</span>
@@ -80,13 +83,13 @@ export function Editor() {
           <SettingsScreen />
         ) : (
           <>
-            {page === "text" ? <TextPanel /> : <MediaPanel />}
+            {page === "caption" ? <CaptionPanel /> : page === "text" ? <TextPanel /> : <MediaPanel />}
             <Preview />
-            <Inspector />
+            {page === "caption" ? <CaptionStylePanel /> : <Inspector />}
           </>
         )}
       </div>
-      {page !== "settings" && <Timeline />}
+      {page !== "settings" && page !== "caption" && <Timeline />}
     </div>
   );
 }
