@@ -18,6 +18,8 @@ export interface Job {
 interface State {
   /** Layar ekspor terlihat (render tetap jalan saat disembunyikan). */
   visible: boolean;
+  /** Diminta dari layar "Render selesai". */
+  thumbnailAsked: boolean;
   job: Job | null;
   show: () => void;
   hide: () => void;
@@ -34,6 +36,7 @@ export const useExport = create<State>((set, get) => {
 
   return {
     visible: false,
+    thumbnailAsked: false,
     job: null,
     show: () => set({ visible: true }),
     hide: () => set({ visible: false, job: get().job?.status === "running" ? get().job : null }),

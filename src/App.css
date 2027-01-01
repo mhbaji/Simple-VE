@@ -271,3 +271,15 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .audio-page .actions > * { flex: none; white-space: nowrap; }
 .audio-page .actions > .grow { flex: 1; width: auto; }
 .audio-page select, .audio-page .actions input:not(.grow) { width: 160px; }
+
+/* thumbnail */
+.thumbnail { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 24px; }
+.thumbnail h2 { margin: 0; }
+.thumb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #0c0d10; border-radius: 8px; padding: 12px; }
+.thumb-stage canvas { max-width: 100%; max-height: 100%; }
+.strip { display: flex; justify-content: center; gap: 8px; }
+.strip button { width: 96px; height: 64px; padding: 2px; flex: none; }
+.strip button[aria-pressed="true"] { border-color: var(--accent); }
+.strip img { width: 100%; height: 100%; object-fit: contain; }
+.row.overlay .clip { overflow: hidden; }
+.inspector > .muted { overflow-wrap: anywhere; flex-shrink: 0; }

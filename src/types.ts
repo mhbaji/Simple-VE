@@ -80,6 +80,12 @@ export interface Crop {
   bottom: number;
 }
 
+export interface Adjust {
+  brightness: number;
+  contrast: number;
+  saturation: number;
+}
+
 export interface ClipProps {
   volume: number; // 1 = 100%
   muted: boolean;
@@ -93,6 +99,10 @@ export interface ClipProps {
   crop: Crop;
   background: "color" | "blur";
   color: string; // #rrggbb
+  /** Menu Advance: -100..100, 0 = asli. */
+  adjust?: Adjust;
+  /** Kotak blur (tanpa media): lebar dan tinggi, pecahan bingkai. */
+  blurBox?: { width: number; height: number };
   /** Musik mengecil saat ada suara bicara. */
   duck: boolean;
   /** Hanya untuk klip teks (tanpa media). */

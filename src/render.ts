@@ -2,7 +2,7 @@
 // supaya hasil ekspor sama dengan yang terlihat.
 import { activeCaption, captionClips, highlightWord } from "./state/captions.ts";
 import { docDuration } from "./state/commands.ts";
-import type { CaptionStyle, Clip, Crop, Doc, Media, Ratio, TextStyle } from "./types.ts";
+import type { Adjust, CaptionStyle, Clip, Crop, Doc, Media, Ratio, TextStyle } from "./types.ts";
 
 export interface Placement {
   /** Posisi dan ukuran gambar (setelah crop) di dalam bingkai. */
@@ -36,6 +36,21 @@ export function place(frame: { width: number; height: number }, media: Media, cl
     height,
   };
 }
+
+/** Pengali kecerahan, kontras, saturasi; undefined jika tidak ada perubahan. */
+export function adjustFactors(a: Adjust | undefined): [number, number, number] | undefined {
+  if (!a || (!a.brightness && !a.contrast && !a.saturation)) return undefined;
+  return [1 + a.brightness / 100, 1 + a.contrast / 100, 1 + a.saturation / 100];
+}
+
+/** Filter preview; ekspor memakai rumus yang sama (lihat `adjust_filter` di export.rs). */
+export function cssFilter(a: Adjust | undefined): string | undefined {
+  const f = adjustFactors(a);
+  return f && `brightness(${f[0]}) contrast(${f[1]}) saturate(${f[2]})`;
+}
+
+/** Kekuatan blur (simpangan baku, piksel) untuk bingkai seukuran ini. */
+export const blurSigma = (frame: { width: number; height: number }) => Math.min(frame.width, frame.height) * 0.03;
 
 /** Kekuatan gambar dan suara (0..1) karena fade, pada posisi `offset` di dalam klip. */
 export function fadeLevel(clip: Clip, offset: number): number {
@@ -89,6 +104,7 @@ export interface Segment extends Piece {
   y: number;
   blur: boolean;
   color: string;
+  adjust?: [number, number, number];
 }
 
 /** Gambar, B-roll, atau teks di atas video utama. */
@@ -112,6 +128,9 @@ export interface Layer {
   y: number;
   fadeIn: number;
   fadeOut: number;
+  adjust?: [number, number, number];
+  /** Kotak blur atas gambar di bawahnya; tanpa file. */
+  blur?: boolean;
 }
 
 /** Semua caption sebagai satu deretan gambar sepanjang video. */
@@ -169,8 +188,12 @@ export const clipToEnd = (clip: Clip, end: number): Clip => ({
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
-/** Urutan tumpuk: gambar dan B-roll di bawah, teks selalu di atas. */
-export const layerOrder = (clips: Clip[]): Clip[] => [...clips.filter((c) => !c.text), ...clips.filter((c) => c.text)];
+/** Urutan tumpuk: gambar dan B-roll, lalu kotak blur, teks selalu di atas. */
+export const layerOrder = (clips: Clip[]): Clip[] => [
+  ...clips.filter((c) => !c.text && !c.blurBox),
+  ...clips.filter((c) => c.blurBox),
+  ...clips.filter((c) => c.text),
+];
 
 export function buildPlan(
   doc: Doc,
@@ -221,6 +244,7 @@ export function buildPlan(
       y: Math.round(p.top),
       blur: !video.hidden && clip.background === "blur",
       color: video.hidden ? "#000000" : clip.color,
+      adjust: adjustFactors(clip.adjust),
       ...(video.hidden ? { x: frame.width, y: frame.height } : {}),
     });
   }
@@ -229,7 +253,7 @@ export function buildPlan(
   const audio: AudioPiece[] = doc.tracks
     .filter((t) => t.kind !== "video" && !t.muted)
     .flatMap((t) => t.clips.map((c) => ({ kind: t.kind, clip: t.kind === "music" ? clipToEnd(c, end) : c })))
-    .filter(({ clip }) => !clip.text && clip.caption === undefined && clip.duration > 0)
+    .filter(({ clip }) => !clip.text && !clip.blurBox && clip.caption === undefined && clip.duration > 0)
     .map(({ kind, clip }) => ({
       ...piece(clip, false),
       delay: Math.round(clip.start * SAMPLE_RATE),
@@ -251,7 +275,8 @@ export function buildPlan(
           path: "",
           png: "",
           still: clip.freeze,
-          alpha: !clip.text && !!media(clip.mediaId)?.alpha,
+          alpha: !!media(clip.mediaId)?.alpha,
+          adjust: adjustFactors(clip.adjust),
           from: clip.in,
           speed: clip.speed,
           rotate: clip.rotate,
@@ -260,6 +285,19 @@ export function buildPlan(
           fadeIn: Math.min(clip.fadeIn, clip.duration),
           fadeOut: Math.min(clip.fadeOut, clip.duration),
         };
+        if (clip.blurBox) {
+          // Dipotong ke dalam bingkai dan dibulatkan genap, seperti yang diminta filter crop.
+          const w = clip.blurBox.width * frame.width;
+          const h = clip.blurBox.height * frame.height;
+          const snap = (v: number, max: number) => Math.round(Math.max(0, Math.min(v, max)) / 2) * 2;
+          const left = (frame.width - w) / 2 + clip.x * frame.width;
+          const top = (frame.height - h) / 2 + clip.y * frame.height;
+          const [x, y] = [snap(left, frame.width), snap(top, frame.height)];
+          const width = snap(left + w, frame.width) - x;
+          const height = snap(top + h, frame.height) - y;
+          if (width < 2 || height < 2) return [];
+          return [{ ...base, blur: true, width, height, x, y }];
+        }
         if (clip.text) {
           if (!extra.text) return [];
           const t = extra.text(clip.text, frame, clip.x, clip.y);

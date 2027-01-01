@@ -214,7 +214,7 @@ export function Timeline() {
               <div className={`lane ${track.hidden ? "off" : ""}`} style={{ width }}
                 onPointerDown={(e) => { useStore.setState({ selected: [] }); scrub(e); }}>
                 {track.clips.map((clip) => {
-                  const name = clip.caption ?? clip.text?.content ?? doc.media.find((m) => m.id === clip.mediaId)?.name;
+                  const name = clip.blurBox ? "Blur" : clip.caption ?? clip.text?.content ?? doc.media.find((m) => m.id === clip.mediaId)?.name;
                   const lane = stacked && stacked.count > 1
                     ? { top: stacked.row.get(clip.id)! * LANE_HEIGHT + 2, bottom: "auto", height: LANE_HEIGHT - 4 }
                     : undefined;

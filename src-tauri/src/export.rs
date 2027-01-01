@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Mutex,
     },
 };
@@ -64,6 +64,8 @@ pub struct Segment {
     y: i64,
     blur: bool,
     color: String,
+    #[serde(default)]
+    adjust: Option<[f64; 3]>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -104,6 +106,11 @@ pub struct Layer {
     y: i64,
     fade_in: f64,
     fade_out: f64,
+    #[serde(default)]
+    adjust: Option<[f64; 3]>,
+    /// Kotak blur atas gambar di bawahnya; tanpa file.
+    #[serde(default)]
+    blur: bool,
 }
 
 #[derive(Deserialize, Clone)]
@@ -213,11 +220,13 @@ fn video_graph(s: &Segment, plan: &Plan) -> String {
     }
     pre += &format!("setpts=PTS/{:.6},fps={fps}:start_time=0", s.piece.speed);
     pre += &orient(s.rotate, s.flip, &s.crop);
-    let fg = format!("scale={}:{},setsar=1", s.width, s.height);
+    let adjust = adjust_filter(s.adjust);
+    let rgb = if adjust.is_empty() { "" } else { ",format=rgb24" };
+    let fg = format!("scale={}:{},setsar=1{rgb}{adjust}", s.width, s.height);
     let mut graph = if s.blur {
         // Sama dengan preview: gambar diperbesar menutupi bingkai lalu diburamkan 3% lebar.
         format!(
-            "[0:v:0]{pre},split=2[a][b];[a]{fg}[fg];[b]scale={fw}:{fh}:force_original_aspect_ratio=increase,crop={fw}:{fh},gblur=sigma={:.2},setsar=1[bg];",
+            "[0:v:0]{pre},split=2[a][b];[a]{fg}[fg];[b]scale={fw}:{fh}:force_original_aspect_ratio=increase,crop={fw}:{fh},gblur=sigma={:.2},setsar=1{rgb}{adjust}[bg];",
             fw as f64 * 0.03
         )
     } else {
@@ -242,6 +251,22 @@ fn video_graph(s: &Segment, plan: &Plan) -> String {
         );
     }
     graph + ",format=yuv420p[base]"
+}
+
+/// Kecerahan, kontras, saturasi dengan rumus filter CSS (dipakai preview), di ruang RGB.
+/// Hasilnya diawali koma; kosong jika tidak ada perubahan.
+fn adjust_filter(adjust: Option<[f64; 3]>) -> String {
+    let Some([b, c, s]) = adjust else { return String::new() };
+    let level = format!("clip((clip(val*{b:.4},0,255)-127.5)*{c:.4}+127.5,0,255)");
+    // Matriks saturate() menurut spesifikasi CSS.
+    let m = [
+        0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s,
+        0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s,
+        0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s,
+    ];
+    let keys = ["rr", "rg", "rb", "gr", "gg", "gb", "br", "bg", "bb"];
+    let mixer: Vec<String> = keys.iter().zip(m).map(|(k, v)| format!("{k}={v:.4}")).collect();
+    format!(",lutrgb=r='{level}':g='{level}':b='{level}',colorchannelmixer={}", mixer.join(":"))
 }
 
 /// Putar, balik, dan potong, dengan urutan yang sama seperti preview.
@@ -279,6 +304,18 @@ fn add_layers(cmd: &mut Command, plan: &Plan, work: &Path, start: u64, length: u
         let count = last - first;
         // Bagian lapisan yang sudah lewat sebelum potongan ini.
         let skip = (first - layer.start) as f64 / fps;
+        if layer.blur {
+            // Potong bagian di bawah kotak, buramkan, lalu tempel kembali pada rentang frame-nya.
+            let (w, h, x, y) = (layer.width, layer.height, layer.x, layer.y);
+            let sigma = plan.width.min(plan.height) as f64 * 0.03;
+            graph += &format!(
+                ";[{current}]split[o{i}a][o{i}b];[o{i}b]crop={w}:{h}:{x}:{y},gblur=sigma={sigma:.2}:steps=3[o{i}c];[o{i}a][o{i}c]overlay=x={x}:y={y}:enable='between(n,{},{})'[o{i}]",
+                first - start,
+                last - start - 1
+            );
+            current = format!("o{i}");
+            continue;
+        }
         if layer.path.is_empty() {
             cmd.arg("-i").arg(work.join(format!("layer{i}.png")));
         } else if layer.still {
@@ -303,8 +340,8 @@ fn add_layers(cmd: &mut Command, plan: &Plan, work: &Path, start: u64, length: u
             graph += &orient(layer.rotate, layer.flip, &layer.crop);
         }
         graph += &format!(
-            ",scale={}:{},setsar=1,format=rgba,trim=end_frame={count},setpts=PTS-STARTPTS+{skip:.6}/TB",
-            layer.width, layer.height
+            ",scale={}:{},setsar=1,format=rgba{},trim=end_frame={count},setpts=PTS-STARTPTS+{skip:.6}/TB",
+            layer.width, layer.height, adjust_filter(layer.adjust)
         );
         // Fade dihitung dari awal lapisan, jadi tetap benar walau terbagi dua potongan.
         let seconds = layer.frames as f64 / fps;
@@ -490,12 +527,7 @@ fn render(
     let mut done = 0;
     let mut list = String::new();
     report(0.0, 1, encoder);
-    for (i, layer) in plan.layers.iter().enumerate().filter(|(_, l)| l.path.is_empty()) {
-        let png = base64::engine::general_purpose::STANDARD
-            .decode(&layer.png)
-            .map_err(|e| e.to_string())?;
-        fs::write(work.join(format!("layer{i}.png")), png).map_err(|e| e.to_string())?;
-    }
+    write_layers(plan, work)?;
     for (i, image) in plan.captions.images.iter().enumerate() {
         let png = base64::engine::general_purpose::STANDARD
             .decode(image)
@@ -652,6 +684,60 @@ pub async fn start_export(app: AppHandle, plan: Plan) -> Result<Done, String> {
     .and_then(|r| r);
     state.running.store(false, Ordering::SeqCst);
     result
+}
+
+/// Satu frame (`plan` berisi satu frame) sebagai PNG base64, untuk thumbnail.
+#[tauri::command]
+pub async fn render_frame(plan: Plan) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        static NUMBER: AtomicUsize = AtomicUsize::new(0);
+        let number = NUMBER.fetch_add(1, Ordering::SeqCst);
+        let work = std::env::temp_dir().join(format!("simpleve-frame-{}-{number}", std::process::id()));
+        fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+        let result = frame_png(&plan, &work);
+        let _ = fs::remove_dir_all(&work);
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn frame_png(plan: &Plan, work: &Path) -> Result<String, String> {
+    write_layers(plan, work)?;
+    let movie = work.join("frame.mov");
+    let part = plan.segments.first().ok_or("Tidak ada gambar di posisi itu")?;
+    crate::media::run(segment_command(part, plan, work, 0, false, &movie))?;
+    let mut cmd = tool("ffmpeg");
+    cmd.args(["-v", "error", "-i"])
+        .arg(&movie)
+        .args(["-vf", "scale=in_color_matrix=bt709", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"]);
+    Ok(base64::engine::general_purpose::STANDARD.encode(crate::media::run(cmd)?))
+}
+
+/// Simpan thumbnail (PNG atau JPG) yang digambar di kanvas.
+#[tauri::command]
+pub fn write_image(path: String, data: String) -> Result<(), String> {
+    let file = Path::new(&path);
+    let ext = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
+        return Err("Thumbnail harus berformat PNG atau JPG".into());
+    }
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
+    fs::write(file, bytes).map_err(|e| e.to_string())
+}
+
+/// Gambar lapisan teks dikirim sebagai base64.
+fn write_layers(plan: &Plan, work: &Path) -> Result<(), String> {
+    for (i, layer) in plan.layers.iter().enumerate().filter(|(_, l)| l.path.is_empty() && !l.blur) {
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(&layer.png)
+            .map_err(|e| e.to_string())?;
+        fs::write(work.join(format!("layer{i}.png")), png).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]

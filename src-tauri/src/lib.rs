@@ -47,6 +47,8 @@ pub fn run() {
             project::write_srt,
             export::start_export,
             export::cancel_export,
+            export::render_frame,
+            export::write_image,
             export::file_exists,
             export::reveal_file,
         ])

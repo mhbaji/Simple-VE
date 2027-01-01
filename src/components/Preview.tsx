@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { setGain } from "../audio";
 import { duckEnvelope, gainAt, speechIntervals } from "../ducking";
 import { timecode } from "../format";
-import { clipToEnd, fadeLevel, place, rotatedSize } from "../render";
+import { clipToEnd, cssFilter, fadeLevel, place, rotatedSize } from "../render";
 import { docDuration, videoTrack } from "../state/commands";
 import { cacheKey, useStore } from "../state/store";
 import type { Clip, Media } from "../types";
@@ -21,7 +21,7 @@ function AudioClip({ clip, media, level }: { clip: Clip; media: Media; level: nu
   return src ? <audio ref={ref} src={src} crossOrigin="anonymous" preload="auto" /> : null;
 }
 
-export function Preview() {
+export function Preview({ onThumbnail }: { onThumbnail: () => void }) {
   const project = useStore((s) => s.open)!;
   const settings = useStore((s) => s.settings)!;
   const levels = useStore((s) => s.levels);
@@ -177,6 +177,7 @@ export function Preview() {
         <button aria-pressed={grid} onClick={() => setGrid(!grid)}>Grid</button>
         <button aria-pressed={safe} onClick={() => setSafe(!safe)} disabled={doc.ratio !== "9:16"}
           title="Panduan area aman untuk 9:16">Area aman</button>
+        <button onClick={onThumbnail} disabled={!duration}>Thumbnail</button>
       </div>
       <div className="stage">
         <div ref={frame} className={`frame ${doc.ratio === "9:16" ? "tall" : "wide"}`}>
@@ -188,9 +189,9 @@ export function Preview() {
             {clip?.background === "blur" && (
               <canvas ref={canvas} className="blur-bg"
                 width={doc.ratio === "9:16" ? 90 : 160} height={doc.ratio === "9:16" ? 160 : 90}
-                style={{ filter: `blur(${size.width * 0.03}px)` }} />
+                style={{ filter: `blur(${size.width * 0.03}px) ${cssFilter(clip.adjust) ?? ""}` }} />
             )}
-            <div className="picture" style={picture ?? { display: "none" }}>
+            <div className="picture" style={picture ? { ...picture, filter: cssFilter(clip?.adjust) } : { display: "none" }}>
               <div style={{ position: "absolute", ...full }}>
                 {src && (
                   <video ref={video} src={src} preload="auto" crossOrigin="anonymous"

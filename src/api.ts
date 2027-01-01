@@ -73,6 +73,8 @@ export const api = {
   deleteSound: (libraryDir: string, id: string) => invoke<void>("delete_sound", { libraryDir, id }),
   generateSfx: (libraryDir: string, modelDir: string, prompt: string, seconds: number) =>
     invoke<{ path: string; duration: number }[]>("generate_sfx", { libraryDir, modelDir, prompt, seconds }),
+  renderFrame: (plan: RenderPlan) => invoke<string>("render_frame", { plan }),
+  writeImage: (path: string, data: string) => invoke<void>("write_image", { path, data }),
   startExport: (plan: RenderPlan) => invoke<{ size: number; encoder: string }>("start_export", { plan }),
   cancelExport: () => invoke<void>("cancel_export"),
   fileExists: (path: string) => invoke<boolean>("file_exists", { path }),

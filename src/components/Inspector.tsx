@@ -5,7 +5,7 @@ import { docDuration } from "../state/commands";
 import { FONTS } from "../textImage";
 import { useStore } from "../state/store";
 import { CleanButtons } from "./CleanButtons";
-import type { Clip, ClipProps, Crop, Media, TextStyle } from "../types";
+import type { Adjust, Clip, ClipProps, Crop, Media, TextStyle } from "../types";
 
 interface SliderProps {
   label: string;
@@ -35,6 +35,12 @@ const SIDES: [keyof Crop, keyof Crop, string][] = [
   ["bottom", "top", "Potong bawah"],
 ];
 
+const ADJUST: [keyof Adjust, string][] = [
+  ["brightness", "Kecerahan"],
+  ["contrast", "Kontras"],
+  ["saturation", "Saturasi"],
+];
+
 /** Di bawah ini dianggap hening (dB, per 50 ms). */
 const SILENCE_DB = -45;
 
@@ -58,19 +64,30 @@ export function Inspector() {
   const selected = useStore((s) => s.selected);
   const { dispatch, flipSelected, detachSelected } = useStore.getState();
   const [cropping, setCropping] = useState(false);
+  const [advance, setAdvance] = useState(false);
+  const addBlur = () => {
+    const id = crypto.randomUUID();
+    dispatch({ type: "addBlur", clipId: id, time: useStore.getState().time });
+    useStore.setState({ selected: [id], playing: false });
+  };
 
   const found = doc.tracks.flatMap((t) => t.clips.filter((c) => selected.includes(c.id)).map((c) => ({ track: t, clip: c })));
   const first = found[0];
   const media = first && doc.media.find((m) => m.id === first.clip.mediaId);
-  if (!first || (!media && !first.clip.text && first.clip.caption === undefined)) {
-    return <aside className="inspector"><p className="muted">Pilih klip di timeline.</p></aside>;
+  if (!first || (!media && !first.clip.text && !first.clip.blurBox && first.clip.caption === undefined)) {
+    return (
+      <aside className="inspector">
+        <p className="muted">Pilih klip di timeline.</p>
+        <button onClick={addBlur}>Tambah kotak blur</button>
+      </aside>
+    );
   }
   const { clip, track } = first;
   const ids = found.map((f) => f.clip.id);
   const main = track.kind === "video";
   const text = clip.text;
   const caption = clip.caption !== undefined;
-  const picture = main || (track.kind === "overlay" && !text);
+  const picture = main || (track.kind === "overlay" && !!media);
   const still = clip.freeze && !main; // gambar dan teks: lamanya bisa diatur
 
   const set = (patch: Partial<ClipProps>, key?: string) =>
@@ -99,13 +116,42 @@ export function Inspector() {
 
   return (
     <aside className="inspector">
-      <h2>{ids.length > 1 ? `${ids.length} klip dipilih` : caption ? "Caption" : text ? "Pengaturan teks" : `Klip: ${media!.name}`}</h2>
+      <div className="pair">
+        <button aria-pressed={!advance} onClick={() => setAdvance(false)}>Dasar</button>
+        <button aria-pressed={advance} onClick={() => setAdvance(true)}>Advance</button>
+      </div>
+      <h2>{ids.length > 1 ? `${ids.length} klip dipilih` : caption ? "Caption" : text ? "Pengaturan teks" : clip.blurBox ? "Kotak blur" : `Klip: ${media!.name}`}</h2>
       {ids.length === 1 && (
         <p className="muted">
           {timecode(clip.start)} · {clip.duration.toFixed(2)} dtk{picture && ` · ${media!.width} × ${media!.height}`}
         </p>
       )}
-      <fieldset disabled={track.locked}>
+      {advance && (
+        <>
+          {picture ? (
+            <fieldset disabled={track.locked}>
+              {ADJUST.map(([key, label]) => {
+                const value = clip.adjust?.[key] ?? 0;
+                return (
+                  <Slider key={key} label={label} value={value} min={-100} max={100} text={String(value)}
+                    onChange={(v) => set({ adjust: { brightness: 0, contrast: 0, saturation: 0, ...clip.adjust, [key]: v } }, `warna-${key}`)} />
+                );
+              })}
+              <button disabled={!clip.adjust} onClick={() => set({ adjust: undefined })}>Kembalikan warna</button>
+            </fieldset>
+          ) : (
+            !clip.blurBox && <p className="muted">Warna hanya untuk klip video dan gambar.</p>
+          )}
+          <button onClick={addBlur}>Tambah kotak blur</button>
+          <p className="muted">Posisi blur digeser di preview, durasinya diatur di timeline.</p>
+        </>
+      )}
+      <fieldset disabled={track.locked} hidden={advance && !clip.blurBox}>
+        {clip.blurBox && ids.length === 1 && (["width", "height"] as const).map((side) => (
+          <Slider key={side} label={side === "width" ? "Lebar kotak" : "Tinggi kotak"}
+            value={Math.round(clip.blurBox![side] * 100)} min={4} max={100} text={pct(clip.blurBox![side])}
+            onChange={(v) => set({ blurBox: { ...clip.blurBox!, [side]: v / 100 } }, `blur-${side}`)} />
+        ))}
         {caption && ids.length === 1 && (
           <>
             <textarea aria-label="Teks caption" rows={2} value={clip.caption}
@@ -200,7 +246,7 @@ export function Inspector() {
             </button>
           </>
         )}
-        {!caption && (
+        {!caption && !clip.blurBox && (
           <div className="pair">
             {fade("fadeIn", "Fade masuk")}
             {fade("fadeOut", "Fade keluar")}

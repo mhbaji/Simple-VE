@@ -6,6 +6,7 @@ import {
 import { captionClips, highlightWord } from "../src/state/captions.ts";
 import { groupWords } from "../src/transcript.ts";
 import { scriptWords } from "../src/voiceScript.ts";
+import { stillDoc } from "../src/thumbnail.ts";
 import { formatSrt, parseSrt } from "../src/srt.ts";
 import { buildPlan, fadeLevel, frameSize, place } from "../src/render.ts";
 import { DUCK_GAIN, duckEnvelope, gainAt, speechIntervals } from "../src/ducking.ts";
@@ -278,4 +279,24 @@ test("voice over ditaruh berurutan, menggantikan bagian yang sama", () => {
   assert.deepEqual(captionsOf(cut), [[3.5, 4.5, "halo"]]);
   doc = applyCommand(doc, { type: "placeVoice", time: 0, captions: [], items: [{ clipId: "c", part: "p1", mediaId: "s1b" }] });
   assert.deepEqual(voices(doc), [["b", 3, 3], ["c", 0, 4]]);
+});
+
+test("kotak blur dan warna masuk rencana ekspor; frame thumbnail diambil di posisi yang benar", () => {
+  let doc = twoClips().doc;
+  const first = videoTrack(doc).clips[0];
+  doc = applyCommand(doc, { type: "updateClips", clipIds: [first.id], patch: { adjust: { brightness: 20, contrast: 0, saturation: -100 } } });
+  doc = applyCommand(doc, { type: "addBlur", clipId: "blur", time: 1 });
+  const plan = buildPlan(doc, { resolution: 720, fps: 30, quality: "standar", encoder: "cpu", output: "x.mp4" });
+  assert.deepEqual((plan.segments[0] as { adjust?: number[] }).adjust, [1.2, 1, 0]);
+  const box = plan.layers[0];
+  assert.ok(box.blur && box.start === 30);
+  // di dalam bingkai dan genap
+  assert.ok([box.x, box.y, box.width, box.height].every((v) => v % 2 === 0));
+  assert.ok(box.x + box.width <= plan.width && box.y + box.height <= plan.height);
+
+  const still = stillDoc(doc, 1.5);
+  assert.equal(videoTrack(still).clips.length, 1);
+  assert.equal(videoTrack(still).clips[0].in, first.in + 1.5);
+  assert.equal(still.tracks.find((t) => t.kind === "overlay")!.clips.length, 1);
+  assert.equal(stillDoc(doc, 0.5).tracks.find((t) => t.kind === "overlay")!.clips.length, 0);
 });

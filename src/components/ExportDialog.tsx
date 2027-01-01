@@ -223,6 +223,7 @@ function Finished({ job }: { job: Job }) {
       <div className="actions">
         <div className="spacer" />
         <button onClick={() => api.revealFile(plan.output).catch(fail)}>Buka folder</button>
+        <button onClick={() => { reset(); hide(); useExport.setState({ thumbnailAsked: true }); }}>Buat thumbnail</button>
         <button className="primary" onClick={() => { reset(); hide(); }}>Kembali ke editor</button>
       </div>
     </>

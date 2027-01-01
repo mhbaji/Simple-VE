@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ThumbnailScreen } from "./Thumbnail";
 import { Icon } from "../components/Icon";
-import type { IconName } from "../components/Icon";
 import { CaptionPanel, CaptionStylePanel } from "../components/CaptionPanel";
 import { VoicePanel, VoiceSidePanel } from "../components/VoicePanel";
 import { AudioPanel } from "../components/AudioPanel";
@@ -17,20 +17,23 @@ import { useExport } from "../state/export";
 import { useStore } from "../state/store";
 import { SettingsScreen } from "./Settings";
 
-const LATER: [IconName, string, number][] = [
-];
-
 const SAVE_TEXT = { tersimpan: "tersimpan otomatis", menyimpan: "menyimpan…", gagal: "gagal menyimpan" };
 
 export function Editor() {
   const project = useStore((s) => s.open)!;
   const save = useStore((s) => s.save);
   const { undo, redo, closeProject } = useStore.getState();
-  const [page, setPage] = useState<"media" | "text" | "caption" | "voice" | "asset" | "audio" | "settings">("media");
+  const [page, setPage] = useState<"media" | "text" | "caption" | "voice" | "asset" | "audio" | "thumbnail" | "settings">("media");
   const { past, future, doc } = project.history;
   const job = useExport((s) => s.job);
   const missing = doc.media.filter((m) => project.missing.includes(m.path));
   useShortcuts();
+  const thumbnailAsked = useExport((s) => s.thumbnailAsked);
+  useEffect(() => {
+    if (!thumbnailAsked) return;
+    useExport.setState({ thumbnailAsked: false });
+    setPage("thumbnail");
+  }, [thumbnailAsked]);
 
   return (
     <div className="editor">
@@ -78,11 +81,6 @@ export function Editor() {
           <button aria-current={page === "audio"} onClick={() => setPage("audio")}>
             <Icon name="audio" size={20} /><span>Audio</span>
           </button>
-          {LATER.map(([icon, label, stage]) => (
-            <button key={icon} disabled title={`Tersedia di tahap ${stage}`}>
-              <Icon name={icon} size={20} /><span>{label}</span>
-            </button>
-          ))}
           <button aria-current={page === "settings"}
             onClick={() => { useStore.setState({ playing: false }); setPage("settings"); }}>
             <Icon name="settings" size={20} /><span>Atur</span>
@@ -90,6 +88,8 @@ export function Editor() {
         </nav>
         {page === "settings" ? (
           <SettingsScreen />
+        ) : page === "thumbnail" ? (
+          <ThumbnailScreen />
         ) : page === "audio" ? (
           <>
             <AudioPanel />
@@ -105,12 +105,12 @@ export function Editor() {
         ) : (
           <>
             {page === "caption" ? <CaptionPanel /> : page === "text" ? <TextPanel /> : <MediaPanel />}
-            <Preview />
+            <Preview onThumbnail={() => { useStore.setState({ playing: false }); setPage("thumbnail"); }} />
             {page === "caption" ? <CaptionStylePanel /> : <Inspector />}
           </>
         )}
       </div>
-      {page !== "settings" && page !== "caption" && page !== "voice" && page !== "asset" && <Timeline />}
+      {page !== "settings" && page !== "caption" && page !== "voice" && page !== "asset" && page !== "thumbnail" && <Timeline />}
     </div>
   );
 }

@@ -14,6 +14,7 @@ export type Command =
   | { type: "setCaptionTime"; clipId: string; start: number; end: number }
   | { type: "mergeCaption"; clipId: string }
   | { type: "setCaptionStyle"; patch: Partial<CaptionStyle> }
+  | { type: "addBlur"; clipId: string; time: number }
   | { type: "setVoiceParts"; parts: VoicePart[] }
   | { type: "addVoiceClip"; clipId: string; mediaId: string; start: number; part?: string }
   | {
@@ -247,6 +248,15 @@ function apply(doc: Doc, cmd: Command): Doc {
       };
       return editTracks(doc, (clips, t) => (t.kind === "overlay" ? [...clips, clip] : clips));
     }
+    case "addBlur": {
+      const clip: Clip = {
+        ...newClip(cmd.clipId, "", STILL_SECONDS),
+        start: Math.max(0, cmd.time),
+        freeze: true,
+        blurBox: { width: 0.3, height: 0.15 },
+      };
+      return editTracks(doc, (clips, t) => (t.kind === "overlay" ? [...clips, clip] : clips));
+    }
     case "addCaptions": {
       const added = cmd.items.map((i) => ({
         ...newClip(i.id, "", Math.max(MIN_CLIP, i.end - i.start)),
@@ -405,7 +415,7 @@ function apply(doc: Doc, cmd: Command): Doc {
     case "paste":
       return editTracks(doc, (clips, track) => {
         const added = cmd.items
-          .filter((i) => i.kind === track.kind && (i.clip.text || i.clip.caption !== undefined || media(i.clip.mediaId)))
+          .filter((i) => i.kind === track.kind && (i.clip.text || i.clip.blurBox || i.clip.caption !== undefined || media(i.clip.mediaId)))
           .map((i) => i.clip);
         return added.length ? insertAt(track, clips, added, cmd.time) : clips;
       });

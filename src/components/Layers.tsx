@@ -1,7 +1,7 @@
 // Gambar, B-roll, dan teks di atas video utama.
 import { useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
-import { fadeLevel, frameSize, layerOrder, place } from "../render";
+import { blurSigma, cssFilter, fadeLevel, frameSize, layerOrder, place } from "../render";
 import type { Placement } from "../render";
 import { docDuration } from "../state/commands";
 import { cacheKey, useStore } from "../state/store";
@@ -134,14 +134,20 @@ export function Layers({ size, grid }: { size: Size; grid: boolean }) {
         if (image) {
           const p = textPlacement(image, full, clip.x, clip.y);
           rect = { left: p.left * scale, top: p.top * scale, width: p.width * scale, height: p.height * scale };
+        } else if (clip.blurBox) {
+          const width = clip.blurBox.width * size.width;
+          const height = clip.blurBox.height * size.height;
+          rect = { left: (size.width - width) / 2 + clip.x * size.width, top: (size.height - height) / 2 + clip.y * size.height, width, height };
         } else if (media) rect = place(size, media, clip);
         else return null;
         return (
           <div key={clip.id} className={`item ${selected.includes(clip.id) ? "selected" : ""}`}
-            style={{ ...rect, visibility: track.hidden ? "hidden" : "visible" }}
+            style={{ ...rect, visibility: track.hidden ? "hidden" : "visible",
+              // Di elemen ini, bukan di anaknya: induk yang tembus pandang mematikan backdrop-filter.
+              ...(clip.blurBox && { backdropFilter: `blur(${blurSigma(size)}px)` }) }}
             onPointerDown={(e) => move(e, clip, rect)}
             onDoubleClick={() => clip.text && !track.locked && setEditing(clip.id)}>
-            <div style={{ position: "absolute", inset: 0, opacity: fadeLevel(clip, time - clip.start) }}>
+            <div style={{ position: "absolute", inset: 0, opacity: fadeLevel(clip, time - clip.start), filter: cssFilter(clip.adjust) }}>
               {image && <img src={image.toDataURL()} alt={clip.text!.content} draggable={false} style={{ width: "100%", height: "100%" }} />}
               {media && (
                 <Framed rect={rect} clip={clip}>
