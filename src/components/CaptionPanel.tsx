@@ -1,6 +1,7 @@
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { captionSrt } from "../captionFile";
+import { useAutoCaption } from "../state/autoCaption";
 import { short } from "../format";
 import { parseSrt } from "../srt";
 import { captionClips } from "../state/captions";
@@ -20,6 +21,8 @@ export function CaptionPanel() {
   const track = doc.tracks.find((t) => t.kind === "caption")!;
   const clips = captionClips(doc);
   const current = clips.find((c) => selected.includes(c.id));
+
+  const auto = useAutoCaption((s) => s.progress);
 
   const pick = (id: string, start: number) => {
     useStore.setState({ selected: [id], playing: false });
@@ -60,8 +63,17 @@ export function CaptionPanel() {
       <div className="pair">
         <button disabled={track.locked} onClick={() => importSrt().catch(fail)}>Impor SRT</button>
         <button disabled={!captionSrt(doc)} onClick={() => exportSrt().catch(fail)}>Ekspor SRT</button>
-        <button disabled title="Tersedia di tahap 5">Auto caption</button>
+        <button className="primary" disabled={track.locked || auto !== null}
+          onClick={() => useAutoCaption.getState().start().catch(fail)}>Auto caption</button>
       </div>
+      {auto === null ? (
+        <p className="muted">Bahasa: Indonesia · speech to text berjalan di PC</p>
+      ) : (
+        <div className="pair">
+          <span>Mendengarkan… {Math.round(auto * 100)}%<progress max={1} value={auto} /></span>
+          <button onClick={() => void useAutoCaption.getState().cancel()}>Batalkan</button>
+        </div>
+      )}
       <fieldset disabled={track.locked}>
         <ol>
           {clips.map((c) => {
@@ -112,13 +124,13 @@ export function CaptionStylePanel() {
   const { dispatch, endGroup } = useStore.getState();
   const set = (patch: Partial<CaptionStyle>, key?: string) => dispatch({ type: "setCaptionStyle", patch }, key);
 
-  const check = (label: string, key: "bold" | "background" | "burnIn") => (
+  const check = (label: string, key: "bold" | "background" | "burnIn" | "highlight") => (
     <label className="check">
       <input type="checkbox" checked={style[key]} onChange={(e) => set({ [key]: e.target.checked })} />
       {label}
     </label>
   );
-  const color = (label: string, key: "color" | "backgroundColor") => (
+  const color = (label: string, key: "color" | "backgroundColor" | "highlightColor") => (
     <label className="color">
       {label}
       <input type="color" value={style[key]} onChange={(e) => set({ [key]: e.target.value }, key)} onBlur={endGroup} />
@@ -154,6 +166,9 @@ export function CaptionStylePanel() {
       </label>
       {slider("Geser tegak", Math.round(style.y * 100), -45, 45, `${Math.round(style.y * 100)}%`,
         (v) => set({ y: v / 100 }, "y"))}
+      {check("Sorot kata yang diucapkan", "highlight")}
+      {style.highlight && color("Warna sorot", "highlightColor")}
+      {style.highlight && <p className="muted">Sorot hanya untuk baris hasil auto caption.</p>}
       {check("Latar belakang", "background")}
       {style.background && color("Warna latar", "backgroundColor")}
       {check("Tempel ke video (burn-in)", "burnIn")}

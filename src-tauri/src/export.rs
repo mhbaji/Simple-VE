@@ -122,10 +122,17 @@ pub struct Captions {
 #[derive(Deserialize, Clone)]
 pub struct AudioPiece {
     #[serde(flatten)]
-    piece: Piece,
-    delay: u64,
-    samples: u64,
+    pub(crate) piece: Piece,
+    pub(crate) delay: u64,
+    pub(crate) samples: u64,
     duck: bool,
+}
+
+impl AudioPiece {
+    /// (mulai, panjang, file) bagian sumber yang dipakai.
+    pub(crate) fn source(&self) -> (f64, f64, &str) {
+        (self.piece.from, self.piece.length, &self.piece.path)
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -169,7 +176,7 @@ fn color(text: &str) -> String {
 }
 
 /// Filter audio satu potongan, panjangnya tepat `samples`.
-fn audio_chain(p: &Piece, samples: u64) -> String {
+pub(crate) fn audio_chain(p: &Piece, samples: u64) -> String {
     let mut f = format!("aresample={SAMPLE_RATE}:first_pts=0");
     // atempo menjaga nada suara; satu filter paling lambat 0,5x.
     let mut speed = p.speed;

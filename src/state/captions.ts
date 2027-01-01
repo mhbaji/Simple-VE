@@ -1,5 +1,5 @@
 // Urusan caption yang murni data: urutan, caption aktif, dan ikut potongan video.
-import type { CaptionStyle, Clip, Doc, TextStyle } from "../types";
+import type { CaptionStyle, Clip, Doc, TextStyle, Word } from "../types";
 
 export const defaultCaptionStyle = (): CaptionStyle => ({
   font: "Segoe UI",
@@ -9,6 +9,8 @@ export const defaultCaptionStyle = (): CaptionStyle => ({
   background: false,
   backgroundColor: "#101216",
   y: 0.3,
+  highlight: true,
+  highlightColor: "#f2a33c",
   burnIn: true,
 });
 
@@ -27,13 +29,39 @@ export const captionClips = (doc: Doc): Clip[] =>
   [...doc.tracks.find((t) => t.kind === "caption")!.clips].sort((a, b) => a.start - b.start);
 
 /** Hanya satu caption tampil: yang mulainya paling akhir. `clips` harus terurut. */
-export const activeCaption = (clips: Clip[], time: number): Clip | undefined =>
+export const activeCaption = <T extends { start: number; duration: number }>(clips: T[], time: number): T | undefined =>
   [...clips].reverse().find((c) => time >= c.start && time < c.start + c.duration);
 
 const MIN_CAPTION = 0.1;
 
+export const splitWords = (text: string) => text.split(/\s+/).filter(Boolean);
+export const joinWords = (words: Word[]) => words.map((w) => w.text).join(" ");
+
+/** Geser waktu kata sejauh `delta` detik (awal klip digeser ke arah sebaliknya). */
+export const shiftWords = (words: Word[], delta: number): Word[] =>
+  words.map((w) => ({ ...w, start: Math.max(0, w.start + delta), end: Math.max(0, w.end + delta) }));
+
+/** Nomor kata yang sedang diucapkan pada `offset` detik; -1 jika caption tanpa waktu kata. */
+export function highlightWord(clip: Clip, offset: number): number {
+  const text = splitWords(clip.caption ?? "");
+  if (!clip.words?.length || !text.length) return -1;
+  if (text.length === clip.words.length) {
+    return Math.max(0, clip.words.filter((w) => w.start <= offset + 1e-6).length - 1);
+  }
+  // Jumlah kata sudah diubah: bagi durasi menurut panjang huruf.
+  const total = text.reduce((sum, w) => sum + w.length, 0);
+  let passed = 0;
+  const index = text.findIndex((w) => (passed += w.length) / total > offset / clip.duration);
+  return index < 0 ? text.length - 1 : index;
+}
+
 /** Rentang waktu caption di susunan video baru; null jika rekamannya sudah dibuang. */
-function moved(caption: Clip, before: Clip[], after: Clip[]): [number, number] | null {
+function moved(
+  caption: { start: number; duration: number },
+  before: Clip[],
+  after: Clip[],
+  min = MIN_CAPTION,
+): [number, number] | null {
   const from = caption.start;
   const to = caption.start + caption.duration;
   const old = new Set(before.map((c) => c.id));
@@ -83,7 +111,7 @@ function moved(caption: Clip, before: Clip[], after: Clip[]): [number, number] |
   }
   // Jika potongannya terpisah jauh, ikuti bagian terpanjang.
   const best = merged.sort((x, y) => y[1] - y[0] - (x[1] - x[0]))[0];
-  return best && best[1] - best[0] >= MIN_CAPTION ? best : null;
+  return best && best[1] - best[0] >= min ? best : null;
 }
 
 /** Hitung ulang waktu caption setelah klip video dipotong, digeser, atau diubah. */
@@ -102,7 +130,19 @@ export function followVideo(previous: Doc, next: Doc): Doc {
       if (!range) return [];
       const [start, end] = range;
       if (Math.abs(start - caption.start) < 1e-6 && Math.abs(end - start - caption.duration) < 1e-6) return [caption];
-      return [{ ...caption, start, duration: end - start }];
+      const timed: Clip = { ...caption, start, duration: end - start };
+      if (!caption.words) return [timed];
+      // Tiap kata dipetakan sendiri; kata yang rekamannya dibuang ikut hilang.
+      const words = caption.words.flatMap((w) => {
+        const at = { start: caption.start + w.start, duration: Math.max(0.01, w.end - w.start) };
+        const to = moved(at, before, after, 0.001);
+        if (!to || to[1] <= start || to[0] >= end) return [];
+        return [{ text: w.text, start: Math.max(0, to[0] - start), end: Math.min(end, to[1]) - start }];
+      });
+      words.sort((a, b) => a.start - b.start);
+      const untouched = caption.caption === joinWords(caption.words);
+      if (untouched && !words.length) return [];
+      return [{ ...timed, words, caption: untouched ? joinWords(words) : caption.caption }];
     });
     if (clips.length === track.clips.length && clips.every((c, i) => c === track.clips[i])) return track;
     changed = true;

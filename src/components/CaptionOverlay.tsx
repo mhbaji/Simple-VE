@@ -1,9 +1,9 @@
 import type { PointerEvent } from "react";
 import { frameSize } from "../render";
-import { activeCaption, captionClips, captionTextStyle } from "../state/captions";
+import { activeCaption, captionClips, highlightWord } from "../state/captions";
 import { docDuration } from "../state/commands";
 import { useStore } from "../state/store";
-import { textImage, textPlacement } from "../textImage";
+import { captionImage, textPlacement } from "../textImage";
 
 /** Caption di preview: gambar yang sama dengan yang ditempel saat ekspor. */
 export function CaptionOverlay({ size }: { size: { width: number; height: number } }) {
@@ -19,7 +19,7 @@ export function CaptionOverlay({ size }: { size: { width: number; height: number
   const full = frameSize(doc.ratio, 1080);
   const scale = size.width / full.width;
   const style = doc.captionStyle;
-  const image = textImage(captionTextStyle(style, clip.caption), full);
+  const image = captionImage(style, clip.caption, highlightWord(clip, time - clip.start), full);
   const p = textPlacement(image, full, 0, style.y);
 
   // Geser tegak; berlaku untuk semua caption.

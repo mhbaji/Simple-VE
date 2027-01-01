@@ -22,8 +22,17 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[
   });
 }
 
-export function textImage(style: TextStyle, frame: { width: number; height: number }): HTMLCanvasElement {
-  const key = JSON.stringify([style, frame.width, frame.height]);
+export interface Highlight {
+  word: number;
+  color: string;
+}
+
+export function textImage(
+  style: TextStyle,
+  frame: { width: number; height: number },
+  highlight?: Highlight,
+): HTMLCanvasElement {
+  const key = JSON.stringify([style, frame.width, frame.height, highlight]);
   const cached = cache.get(key);
   if (cached) return cached;
 
@@ -59,7 +68,33 @@ export function textImage(style: TextStyle, frame: { width: number; height: numb
     ctx.shadowBlur = px * 0.12;
     ctx.shadowOffsetY = px * 0.05;
   }
-  lines.forEach((line, i) => ctx.fillText(line, canvas.width / 2, pad + lineHeight * (i + 0.5)));
+  if (!highlight) lines.forEach((line, i) => ctx.fillText(line, canvas.width / 2, pad + lineHeight * (i + 0.5)));
+  else {
+    // Kata digambar satu per satu; posisinya sama untuk setiap kata yang disorot.
+    ctx.textAlign = "left";
+    let index = 0;
+    lines.forEach((line, i) => {
+      const y = pad + lineHeight * (i + 0.5);
+      const left = (canvas.width - ctx.measureText(line).width) / 2;
+      const parts = line.split(" ");
+      parts.forEach((word, j) => {
+        if (!word) return;
+        const x = left + ctx.measureText(parts.slice(0, j).map((p) => `${p} `).join("")).width;
+        const active = index++ === highlight.word;
+        ctx.save();
+        if (active) {
+          ctx.shadowColor = "transparent";
+          ctx.fillStyle = highlight.color;
+          ctx.beginPath();
+          ctx.roundRect(x - px * 0.12, y - px * 0.6, ctx.measureText(word).width + px * 0.24, px * 1.2, px * 0.15);
+          ctx.fill();
+          ctx.fillStyle = "#101216";
+        }
+        ctx.fillText(word, x, y);
+        ctx.restore();
+      });
+    });
+  }
 
   if (cache.size > 100) cache.clear();
   cache.set(key, canvas);
@@ -104,9 +139,24 @@ export const TEXT_PRESETS: { label: string; y: number; style: TextStyle }[] = (
   },
 }));
 
+/** Gambar satu caption; `word` -1 berarti tanpa sorot. */
+export function captionImage(
+  style: CaptionStyle,
+  text: string,
+  word: number,
+  frame: { width: number; height: number },
+) {
+  const highlight = style.highlight && word >= 0 ? { word, color: style.highlightColor } : undefined;
+  return textImage(captionTextStyle(style, text), frame, highlight);
+}
+
 /** Caption untuk ekspor: satu pita selebar bingkai per teks; gambar pertama kosong. */
-export function renderCaptions(texts: string[], style: CaptionStyle, frame: { width: number; height: number }) {
-  const images = texts.map((t) => textImage(captionTextStyle(style, t), frame));
+export function renderCaptions(
+  items: { text: string; word: number }[],
+  style: CaptionStyle,
+  frame: { width: number; height: number },
+) {
+  const images = items.map(({ text, word }) => captionImage(style, text, word, frame));
   const height = Math.max(...images.map((i) => i.height));
   const canvas = document.createElement("canvas");
   canvas.width = frame.width;

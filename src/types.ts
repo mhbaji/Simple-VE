@@ -15,6 +15,12 @@ export interface TextStyle {
   backgroundColor: string;
 }
 
+export interface Word {
+  text: string;
+  start: number;
+  end: number;
+}
+
 export interface CaptionStyle {
   font: string;
   size: number;
@@ -24,6 +30,9 @@ export interface CaptionStyle {
   backgroundColor: string;
   /** Geseran dari tengah bingkai, sebagai pecahan tinggi. */
   y: number;
+  /** Warnai kata yang sedang diucapkan (caption yang punya waktu per kata). */
+  highlight: boolean;
+  highlightColor: string;
   /** Tempel ke video saat ekspor. */
   burnIn: boolean;
 }
@@ -71,6 +80,8 @@ export interface ClipProps {
   text?: TextStyle;
   /** Hanya untuk klip di track caption; gayanya satu untuk semua (Doc.captionStyle). */
   caption?: string;
+  /** Waktu tiap kata caption, detik dari awal klip; hanya dari auto caption. */
+  words?: Word[];
 }
 
 export interface Clip extends ClipProps {

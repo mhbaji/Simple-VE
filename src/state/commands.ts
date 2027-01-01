@@ -1,8 +1,8 @@
 // Semua aksi edit lewat sini. Perintah berupa data biasa supaya tombol dan
 // asisten AI (tahap 10) memakai jalur yang sama.
-import type { CaptionStyle, Clip, ClipProps, Doc, Media, Ratio, TextStyle, Track, TrackKind } from "../types";
+import type { CaptionStyle, Clip, ClipProps, Doc, Media, Ratio, TextStyle, Track, TrackKind, Word } from "../types";
 import type { Cue } from "../srt";
-import { captionClips, defaultCaptionStyle, followVideo } from "./captions.ts";
+import { captionClips, defaultCaptionStyle, followVideo, joinWords, shiftWords, splitWords } from "./captions.ts";
 
 export type Command =
   | { type: "addMedia"; media: Media[] }
@@ -10,7 +10,7 @@ export type Command =
   | { type: "addClip"; clipId: string; mediaId: string }
   | { type: "addLayer"; clipId: string; mediaId: string; time: number }
   | { type: "addText"; clipId: string; time: number; text: TextStyle; y: number }
-  | { type: "addCaptions"; items: (Cue & { id: string })[]; replace: boolean }
+  | { type: "addCaptions"; items: (Cue & { id: string; words?: Word[] })[]; replace: boolean }
   | { type: "setCaptionTime"; clipId: string; start: number; end: number }
   | { type: "mergeCaption"; clipId: string }
   | { type: "setCaptionStyle"; patch: Partial<CaptionStyle> }
@@ -164,7 +164,7 @@ function patchClip(clip: Clip, patch: Partial<Clip>): Clip {
 
 /** Bagi teks menurut perbandingan waktu, di batas kata. */
 function splitText(text: string, share: number): [string, string] {
-  const words = text.split(/\s+/).filter(Boolean);
+  const words = splitWords(text);
   if (words.length < 2) return [text, text];
   const at = Math.max(1, Math.min(words.length - 1, Math.round(words.length * share)));
   return [words.slice(0, at).join(" "), words.slice(at).join(" ")];
@@ -243,6 +243,7 @@ function apply(doc: Doc, cmd: Command): Doc {
         start: Math.max(0, i.start),
         freeze: true,
         caption: i.text,
+        words: i.words,
       }));
       return editTracks(doc, (clips, t) =>
         t.kind === "caption" && (added.length || (cmd.replace && clips.length))
@@ -254,9 +255,14 @@ function apply(doc: Doc, cmd: Command): Doc {
       const start = Math.max(0, cmd.start);
       return editTracks(doc, (clips, t) =>
         t.kind === "caption"
-          ? mapClips(clips, (c) =>
-              c.id === cmd.clipId ? patchClip(c, { start, duration: Math.max(MIN_CLIP, cmd.end - start) }) : c,
-            )
+          ? mapClips(clips, (c) => {
+              if (c.id !== cmd.clipId) return c;
+              const duration = Math.max(MIN_CLIP, cmd.end - start);
+              // Mengubah awal saja tidak menggeser ucapannya; memindahkan seluruhnya ikut.
+              const resized = Math.abs(duration - c.duration) > 1e-6;
+              const words = c.words && resized ? shiftWords(c.words, c.start - start) : c.words;
+              return patchClip(c, { start, duration, ...(words && { words }) });
+            })
           : clips,
       );
     }
@@ -270,7 +276,8 @@ function apply(doc: Doc, cmd: Command): Doc {
       return editTracks(doc, (clips, t) =>
         t.kind === "caption"
           ? clips.flatMap((c) =>
-              c.id === next.id ? [] : c === first ? [{ ...c, duration: end - c.start, caption: `${c.caption} ${next.caption}` }] : [c],
+              c.id === next.id ? [] : c === first ? [{ ...c, duration: end - c.start, caption: `${c.caption} ${next.caption}`,
+                words: c.words && next.words ? [...c.words, ...shiftWords(next.words, next.start - c.start)] : undefined }] : [c],
             )
           : clips,
       );
@@ -303,8 +310,19 @@ function apply(doc: Doc, cmd: Command): Doc {
           const parts = target && cut(c, cmd.time, target.newId);
           if (!parts) return c;
           if (c.caption === undefined) return parts;
-          const [first, second] = splitText(c.caption, parts[0].duration / c.duration);
-          return [{ ...parts[0], caption: first }, { ...parts[1], caption: second }];
+          const at = parts[0].duration;
+          if (c.words && c.caption === joinWords(c.words) && c.words.length > 1) {
+            // Dibagi tepat di batas kata yang paling dekat dengan titik potong.
+            const count = Math.max(1, Math.min(c.words.length - 1, c.words.filter((w) => (w.start + w.end) / 2 < at).length));
+            const head = c.words.slice(0, count);
+            const tail = shiftWords(c.words.slice(count), -at);
+            return [
+              { ...parts[0], words: head, caption: joinWords(head) },
+              { ...parts[1], words: tail, caption: joinWords(tail) },
+            ];
+          }
+          const [first, second] = splitText(c.caption, at / c.duration);
+          return [{ ...parts[0], words: undefined, caption: first }, { ...parts[1], words: undefined, caption: second }];
         }),
       );
     case "trim":
@@ -322,6 +340,7 @@ function apply(doc: Doc, cmd: Command): Doc {
           if (!c.freeze) delta = Math.max(delta, -c.in / c.speed);
           if (track.kind !== "video") delta = Math.max(delta, -c.start);
           return patchClip(c, {
+            ...(c.words && { words: shiftWords(c.words, -delta) }),
             in: c.freeze ? c.in : c.in + delta * c.speed,
             duration: c.duration - delta,
             start: track.kind === "video" ? c.start : c.start + delta,

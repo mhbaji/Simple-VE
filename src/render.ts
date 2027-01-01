@@ -1,6 +1,6 @@
 // Hitungan gambar dan waktu yang dipakai bersama oleh preview dan ekspor,
 // supaya hasil ekspor sama dengan yang terlihat.
-import { activeCaption, captionClips } from "./state/captions.ts";
+import { activeCaption, captionClips, highlightWord } from "./state/captions.ts";
 import { docDuration } from "./state/commands.ts";
 import type { CaptionStyle, Clip, Crop, Doc, Media, Ratio, TextStyle } from "./types.ts";
 
@@ -122,7 +122,7 @@ export interface Captions {
 }
 
 export type CaptionRenderer = (
-  texts: string[],
+  items: { text: string; word: number }[],
   style: CaptionStyle,
   frame: { width: number; height: number },
 ) => { images: string[]; top: number };
@@ -292,24 +292,44 @@ export function buildPlan(
   const captionTrack = doc.tracks.find((t) => t.kind === "caption")!;
   let captions: Captions = { images: [], top: 0, sequence: [] };
   if (extra.captions && doc.captionStyle.burnIn && !captionTrack.hidden) {
-    // Batas dalam frame, dengan aturan "caption aktif" yang sama seperti preview.
+    // Batas dalam frame, dengan aturan "caption aktif" dan "kata aktif" yang sama seperti preview.
     const framed = captionClips(doc)
       .filter((c) => c.caption?.trim())
-      .map((c) => ({ ...c, start: at(c.start), duration: at(c.start + c.duration) - at(c.start) }))
+      .map((c) => {
+        const start = at(c.start);
+        const duration = at(c.start + c.duration) - start;
+        const words = doc.captionStyle.highlight ? c.words : undefined;
+        return { ...c, start, duration, words, source: c };
+      })
       .filter((c) => c.start < total && c.duration > 0);
-    const texts = [...new Set(framed.map((c) => c.caption!))];
-    const edges = [...new Set([0, total, ...framed.flatMap((c) => [c.start, Math.min(total, c.start + c.duration)])])]
-      .sort((a, b) => a - b);
+    const wordAt = (c: (typeof framed)[number], frame: number) =>
+      c.words ? highlightWord(c.source, frame / options.fps - c.source.start) : -1;
+    // Titik pergantian: awal, akhir, dan tiap kata mulai diucapkan.
+    const changes = framed.flatMap((c) => [
+      c.start,
+      c.start + c.duration,
+      ...(c.words ? Array.from({ length: c.duration }, (_, i) => c.start + i)
+        .filter((f) => f > c.start && wordAt(c, f) !== wordAt(c, f - 1)) : []),
+    ]);
+    const edges = [...new Set([0, total, ...changes.map((f) => Math.min(total, f))])].sort((a, b) => a - b);
+    const items: { text: string; word: number }[] = [];
+    const known = new Map<string, number>();
     const sequence: Captions["sequence"] = [];
     for (let i = 0; i + 1 < edges.length; i++) {
       const active = activeCaption(framed, edges[i]);
-      const image = active ? texts.indexOf(active.caption!) + 1 : 0;
+      let image = 0;
+      if (active) {
+        const item = { text: active.caption!, word: wordAt(active, edges[i]) };
+        const key = JSON.stringify(item);
+        if (!known.has(key)) known.set(key, items.push(item));
+        image = known.get(key)!;
+      }
       const frames = edges[i + 1] - edges[i];
       const last = sequence.at(-1);
       if (last?.image === image) last.frames += frames;
       else sequence.push({ image, frames });
     }
-    if (texts.length) captions = { ...extra.captions(texts, doc.captionStyle, frame), sequence };
+    if (items.length) captions = { ...extra.captions(items, doc.captionStyle, frame), sequence };
   }
 
   return {

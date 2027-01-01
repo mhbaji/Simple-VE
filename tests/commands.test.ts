@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   applyCommand, docDuration, emptyDoc, newHistory, normalizeDoc, redo, run, undo, videoTrack,
 } from "../src/state/commands.ts";
-import { captionClips } from "../src/state/captions.ts";
+import { captionClips, highlightWord } from "../src/state/captions.ts";
+import { groupWords } from "../src/transcript.ts";
 import { formatSrt, parseSrt } from "../src/srt.ts";
 import { buildPlan, fadeLevel, frameSize, place } from "../src/render.ts";
 import { DUCK_GAIN, duckEnvelope, gainAt, speechIntervals } from "../src/ducking.ts";
@@ -204,7 +205,45 @@ test("caption digabung, dipisah, dan masuk rencana ekspor", () => {
   assert.deepEqual(captionsOf(parts).slice(0, 2), [[1, 2, "satu"], [2, 3, "dua"]]);
 
   const plan = buildPlan(doc, { resolution: 720, fps: 30, quality: "hemat", encoder: "cpu", output: "x.mp4" },
-    { captions: (texts) => ({ images: ["", ...texts], top: 5 }) });
+    { captions: (items) => ({ images: ["", ...items.map((i) => i.text)], top: 5 }) });
   assert.deepEqual(plan.captions.sequence.map((s) => [s.image, s.frames]), [[0, 30], [1, 60], [2, 30], [0, 150], [3, 30]]);
   assert.equal(plan.frames, 300);
+});
+
+const spoken = [
+  { text: "Halo", start: 1, end: 1.4 }, { text: "semua.", start: 1.4, end: 2 },
+  { text: "Kita", start: 5, end: 5.5 }, { text: "mulai", start: 6, end: 6.5 },
+];
+
+test("kata dari speech to text disusun jadi baris", () => {
+  const lines = groupWords(spoken);
+  assert.deepEqual(lines.map((l) => [l.text, l.start, +l.end.toFixed(2)]), [["Halo semua.", 1, 2.2], ["Kita mulai", 5, 6.7]]);
+  assert.deepEqual(lines[1].words.map((w) => w.start), [0, 1]);
+});
+
+test("waktu kata ikut potongan, pisah, dan sorot di ekspor", () => {
+  let doc = twoClips().doc; // a: 0-4, b: 4-10
+  doc = applyCommand(doc, { type: "addCaptions", items: groupWords(spoken).map((l, i) => ({ ...l, id: `w${i}` })), replace: true });
+  const caption = (d: Doc, i: number) => captionClips(d)[i];
+  assert.equal(highlightWord(caption(doc, 1), 0.5), 0);
+  assert.equal(highlightWord(caption(doc, 1), 1), 1);
+
+  // dipercepat 2x: kata kedua juga maju dua kali lebih cepat
+  const fast = applyCommand(doc, { type: "setSpeed", clipIds: [videoTrack(doc).clips[1].id], speed: 2 });
+  assert.deepEqual(caption(fast, 1).words!.map((w) => +w.start.toFixed(2)), [0, 0.5]);
+
+  // potong awal video melewati kata pertama: katanya ikut hilang
+  const first = videoTrack(doc).clips[0].id;
+  const trimmed = applyCommand(doc, { type: "trim", clipId: first, edge: "start", time: 1.4 });
+  assert.equal(caption(trimmed, 0).caption, "semua.");
+  assert.equal(caption(trimmed, 0).words!.length, 1);
+
+  const parts = applyCommand(doc, { type: "split", time: 5.8, targets: [{ clipId: "w1", newId: "n" }] });
+  assert.deepEqual(captionClips(parts).slice(1).map((c) => [c.caption, +c.words![0].start.toFixed(2)]), [["Kita", 0], ["mulai", 0.2]]);
+
+  const plan = buildPlan(doc, { resolution: 720, fps: 30, quality: "hemat", encoder: "cpu", output: "x.mp4" },
+    { captions: (items) => ({ images: ["", ...items.map((i) => `${i.word}`)], top: 0 }) });
+  assert.deepEqual(plan.captions.images, ["", "0", "1", "0", "1"]);
+  // "semua." disorot mulai detik 1,4 = frame 42
+  assert.deepEqual(plan.captions.sequence.slice(0, 3).map((s) => [s.image, s.frames]), [[0, 30], [1, 12], [2, 24]]);
 });

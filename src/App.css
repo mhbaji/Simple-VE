@@ -223,3 +223,4 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .captions .times input { width: 100px; }
 .item.caption { cursor: ns-resize; }
 .row.caption .clip { background: #3f6b5c; }
+.captions progress { display: block; width: 100%; }
