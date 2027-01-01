@@ -1,5 +1,16 @@
+import type { AssetProps, TemplateId } from "../remotion/templates";
 import type { AudioPiece } from "./render";
 import type { Word } from "./types";
+
+export interface Asset {
+  id: string;
+  name: string;
+  template: TemplateId;
+  params: AssetProps;
+  file: string;
+  poster: string;
+  duration: number;
+}
 
 export interface VoiceProfile {
   id: string;
@@ -41,6 +52,11 @@ export const api = {
     }),
   saveRecording: (libraryDir: string, data: number[]) => invoke<string>("save_recording", { libraryDir, data }),
   cleanAudio: (libraryDir: string, path: string) => invoke<string>("clean_audio", { libraryDir, path }),
+  listAssets: (libraryDir: string) => invoke<Asset[]>("list_assets", { libraryDir }),
+  renameAsset: (libraryDir: string, id: string, name: string) => invoke<void>("rename_asset", { libraryDir, id, name }),
+  deleteAsset: (libraryDir: string, id: string) => invoke<void>("delete_asset", { libraryDir, id }),
+  renderAsset: (args: { libraryDir: string; id: string | null; name: string; template: string; params: AssetProps; alpha: boolean }) =>
+    invoke<Asset>("render_asset", args),
   startExport: (plan: RenderPlan) => invoke<{ size: number; encoder: string }>("start_export", { plan }),
   cancelExport: () => invoke<void>("cancel_export"),
   fileExists: (path: string) => invoke<boolean>("file_exists", { path }),

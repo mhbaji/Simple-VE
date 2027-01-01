@@ -92,6 +92,7 @@ pub struct Layer {
     path: String,
     png: String,
     still: bool,
+    alpha: bool,
     from: f64,
     speed: f64,
     rotate: u32,
@@ -285,6 +286,10 @@ fn add_layers(cmd: &mut Command, plan: &Plan, work: &Path, start: u64, length: u
         } else {
             let from = layer.from + skip * layer.speed;
             let seconds = count as f64 / fps * layer.speed + 0.5;
+            // Decoder VP9 bawaan membuang alpha.
+            if layer.alpha {
+                cmd.args(["-c:v", "libvpx-vp9"]);
+            }
             cmd.args(["-ss", &format!("{from:.6}"), "-t", &format!("{seconds:.6}"), "-i"])
                 .arg(&layer.path);
         }

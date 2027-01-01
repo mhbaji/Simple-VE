@@ -1,3 +1,4 @@
+mod assets;
 mod export;
 mod media;
 mod project;
@@ -27,6 +28,10 @@ pub fn run() {
             project::read_srt,
             stt::transcribe,
             stt::cancel_transcribe,
+            assets::list_assets,
+            assets::rename_asset,
+            assets::delete_asset,
+            assets::render_asset,
             voice::list_voices,
             voice::create_voice,
             voice::delete_voice,

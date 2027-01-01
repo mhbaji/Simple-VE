@@ -107,6 +107,11 @@ pub(crate) fn run_job(
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../services").join(script);
     let mut cmd = tool("python");
     cmd.env("PYTHONDONTWRITEBYTECODE", "1").arg("-u").arg(script).args(args);
+    run_script(state, cmd, progress)
+}
+
+/// Baca balasan skrip (Python atau Node).
+pub(crate) fn run_script(state: &SttState, cmd: std::process::Command, progress: impl Fn(f64)) -> Result<Value, String> {
     let mut answer = None;
     let mut error = None;
     let result = run(state, cmd, |line| {

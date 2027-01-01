@@ -15,6 +15,8 @@ pub struct MediaInfo {
     height: u64,
     fps: f64,
     has_audio: bool,
+    /// Video tembus pandang (VP9 dengan alpha).
+    alpha: bool,
     /// WebView2 tidak bisa memutar file aslinya.
     needs_proxy: bool,
     /// Bisa diputar, tapi berat sehingga proxy membantu.
@@ -96,6 +98,7 @@ fn parse_probe(path: &str, json: &Value) -> Result<MediaInfo, String> {
         height: 0,
         fps: 0.0,
         has_audio: kind != "image" && audio.is_some(),
+        alpha: false,
         needs_proxy: false,
         heavy: false,
         path: path.to_string(),
@@ -123,6 +126,8 @@ fn parse_probe(path: &str, json: &Value) -> Result<MediaInfo, String> {
         std::mem::swap(&mut info.width, &mut info.height);
     }
     if kind == "video" {
+        info.alpha = video["codec_name"] == "vp9"
+            && (video["tags"]["alpha_mode"] == "1" || video["tags"]["ALPHA_MODE"] == "1");
         info.fps = ratio(video["avg_frame_rate"].as_str().unwrap_or(""));
         info.needs_proxy = needs_proxy(
             &ext,

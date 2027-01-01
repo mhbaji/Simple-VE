@@ -100,6 +100,7 @@ export interface Layer {
   path: string;
   png: string;
   still: boolean;
+  alpha: boolean;
   from: number;
   speed: number;
   rotate: number;
@@ -250,6 +251,7 @@ export function buildPlan(
           path: "",
           png: "",
           still: clip.freeze,
+          alpha: !clip.text && !!media(clip.mediaId)?.alpha,
           from: clip.in,
           speed: clip.speed,
           rotate: clip.rotate,

@@ -55,6 +55,8 @@ export interface CaptionStyle {
 }
 
 export interface Media {
+  /** Video tembus pandang (aset). */
+  alpha?: boolean;
   id: string;
   kind: MediaKind;
   name: string;
