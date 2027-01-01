@@ -21,6 +21,23 @@ export interface Word {
   end: number;
 }
 
+/** Hasil text to speech sebuah bagian naskah. */
+export interface VoiceAudio {
+  path: string;
+  duration: number;
+  words: Word[];
+  /** Teks, suara, dan kecepatan saat dibuat; untuk tahu apakah perlu dibuat ulang. */
+  text: string;
+  voiceId: string;
+  speed: number;
+}
+
+export interface VoicePart {
+  id: string;
+  text: string;
+  audio?: VoiceAudio;
+}
+
 export interface CaptionStyle {
   font: string;
   size: number;
@@ -82,6 +99,10 @@ export interface ClipProps {
   caption?: string;
   /** Waktu tiap kata caption, detik dari awal klip; hanya dari auto caption. */
   words?: Word[];
+  /** Bagian naskah asal klip voice over atau captionnya. */
+  part?: string;
+  /** Media sebelum suaranya dibersihkan. */
+  originalId?: string;
 }
 
 export interface Clip extends ClipProps {
@@ -113,6 +134,8 @@ export interface Doc {
   media: Media[];
   tracks: Track[];
   captionStyle: CaptionStyle;
+  /** Naskah voice over, per bagian. */
+  voice: VoicePart[];
 }
 
 /** File turunan yang bisa dibuat ulang, di luar undo/redo. */

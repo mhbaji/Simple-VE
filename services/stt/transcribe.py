@@ -31,7 +31,7 @@ def main() -> int:
                        "Ubah Folder model di menu Atur (modul Simple TS menyimpannya di folder models).")
             return 1
         send(progress=0.02)
-        send(words=engine.transcribe(model, args.audio, args.language, lambda p: send(progress=p)))
+        send(result=engine.transcribe(model, args.audio, args.language, lambda p: send(progress=p)))
         return 0
     except Exception as error:
         memory = "out of memory" in str(error).lower()

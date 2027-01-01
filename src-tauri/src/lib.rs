@@ -3,6 +3,7 @@ mod media;
 mod project;
 mod settings;
 mod stt;
+mod voice;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -26,6 +27,12 @@ pub fn run() {
             project::read_srt,
             stt::transcribe,
             stt::cancel_transcribe,
+            voice::list_voices,
+            voice::create_voice,
+            voice::delete_voice,
+            voice::speak,
+            voice::save_recording,
+            voice::clean_audio,
             project::write_srt,
             export::start_export,
             export::cancel_export,

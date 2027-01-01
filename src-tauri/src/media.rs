@@ -31,7 +31,7 @@ pub fn tool(name: &str) -> Command {
     cmd
 }
 
-fn run(mut cmd: Command) -> Result<Vec<u8>, String> {
+pub(crate) fn run(mut cmd: Command) -> Result<Vec<u8>, String> {
     let out = cmd.output().map_err(|e| format!("FFmpeg tidak bisa dijalankan: {e}"))?;
     if out.status.success() {
         Ok(out.stdout)

@@ -5,6 +5,7 @@ import {
 } from "../src/state/commands.ts";
 import { captionClips, highlightWord } from "../src/state/captions.ts";
 import { groupWords } from "../src/transcript.ts";
+import { scriptWords } from "../src/voiceScript.ts";
 import { formatSrt, parseSrt } from "../src/srt.ts";
 import { buildPlan, fadeLevel, frameSize, place } from "../src/render.ts";
 import { DUCK_GAIN, duckEnvelope, gainAt, speechIntervals } from "../src/ducking.ts";
@@ -219,6 +220,8 @@ test("kata dari speech to text disusun jadi baris", () => {
   const lines = groupWords(spoken);
   assert.deepEqual(lines.map((l) => [l.text, l.start, +l.end.toFixed(2)]), [["Halo semua.", 1, 2.2], ["Kita mulai", 5, 6.7]]);
   assert.deepEqual(lines[1].words.map((w) => w.start), [0, 1]);
+  const long = "Selamat pagi, kita mulai masak nasi goreng.".split(" ").map((text, i) => ({ text, start: i * 0.4, end: i * 0.4 + 0.4 }));
+  assert.deepEqual(groupWords(long).map((l) => l.text), ["Selamat pagi, kita mulai masak", "nasi goreng."]);
 });
 
 test("waktu kata ikut potongan, pisah, dan sorot di ekspor", () => {
@@ -246,4 +249,33 @@ test("waktu kata ikut potongan, pisah, dan sorot di ekspor", () => {
   assert.deepEqual(plan.captions.images, ["", "0", "1", "0", "1"]);
   // "semua." disorot mulai detik 1,4 = frame 42
   assert.deepEqual(plan.captions.sequence.slice(0, 3).map((s) => [s.image, s.frames]), [[0, 30], [1, 12], [2, 24]]);
+});
+
+test("waktu kata naskah mengikuti hasil dengar", () => {
+  const heard = [{ text: "dua", start: 0.2, end: 0.6 }, { text: "puluh", start: 0.6, end: 1.2 }, { text: "ribu", start: 1.2, end: 2 }];
+  // jumlah kata sama: waktunya dipakai apa adanya, teksnya dari naskah
+  assert.deepEqual(scriptWords("Dua puluh ribu.", heard, 2.2).map((w) => [w.text, w.start]), [["Dua", 0.2], ["puluh", 0.6], ["ribu.", 1.2]]);
+  const few = scriptWords("Rp20.000 saja", heard, 2.2);
+  assert.equal(few[0].start, 0.2);
+  assert.equal(few[1].end, 2);
+  assert.ok(few[0].end <= few[1].start + 1e-9 && few[1].start < 2);
+  // tanpa hasil dengar: dibagi rata menurut panjang huruf
+  assert.deepEqual(scriptWords("ab cd", [], 2).map((w) => [w.start, w.end]), [[0, 1], [1, 2]]);
+});
+
+test("voice over ditaruh berurutan, menggantikan bagian yang sama", () => {
+  let doc = twoClips().doc;
+  const voice = (id: string, duration: number): Media => ({ ...media(id, duration), kind: "audio" });
+  doc = applyCommand(doc, { type: "addMedia", media: [voice("s1", 2), voice("s2", 3), voice("s1b", 4)] });
+  const line = { id: "k1", part: "p2", start: 0.5, end: 1.5, text: "halo", words: [{ text: "halo", start: 0, end: 1 }] };
+  doc = applyCommand(doc, { type: "placeVoice", time: 1, captions: [line],
+    items: [{ clipId: "a", part: "p1", mediaId: "s1" }, { clipId: "b", part: "p2", mediaId: "s2" }] });
+  const voices = (d: Doc) => d.tracks.find((t) => t.kind === "voiceover")!.clips.map((c) => [c.id, c.start, c.duration]);
+  assert.deepEqual(voices(doc), [["a", 1, 2], ["b", 3, 3]]);
+  assert.deepEqual(captionsOf(doc), [[3.5, 4.5, "halo"]]);
+  // caption dari naskah tidak ikut bergeser saat video dipotong
+  const cut = applyCommand(doc, { type: "remove", clipIds: [videoTrack(doc).clips[0].id] });
+  assert.deepEqual(captionsOf(cut), [[3.5, 4.5, "halo"]]);
+  doc = applyCommand(doc, { type: "placeVoice", time: 0, captions: [], items: [{ clipId: "c", part: "p1", mediaId: "s1b" }] });
+  assert.deepEqual(voices(doc), [["b", 3, 3], ["c", 0, 4]]);
 });

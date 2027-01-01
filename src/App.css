@@ -224,3 +224,24 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .item.caption { cursor: ns-resize; }
 .row.caption .clip { background: #3f6b5c; }
 .captions progress { display: block; width: 100%; }
+
+/* suara */
+.voice { flex: 1; min-width: 0; overflow: auto; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+.voice h2 { margin: 0; }
+.voice ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.voice li { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.voice li textarea { flex: 1; min-width: 0; field-sizing: content; }
+.voice textarea { padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; resize: vertical; }
+.voice .draft { flex: none; }
+.profile { flex: 1; display: flex; flex-direction: column; align-items: flex-start; padding: 8px 12px; }
+.profile[aria-pressed="true"] { border-color: var(--accent); }
+.inspector .spacer { flex: 1; }
+.inspector progress { display: block; width: 100%; }
+.record { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
+.record.on { border-color: #e5636b; }
+.record .dot { width: 10px; height: 10px; background: #e5636b; border-radius: 2px; }
+.row.voiceover .clip { background: #2f6b55; }
+.row.recording .track-label { color: #e5636b; }
+.row.recording .lane { position: relative; }
+.row.recording .take { position: absolute; top: 2px; bottom: 2px; border-radius: 4px; background: repeating-linear-gradient(90deg, #e5636b 0 3px, #7c343a 3px 6px); }
+.row.recording .lane span { position: absolute; top: 50%; transform: translateY(-50%); font-size: 12px; }

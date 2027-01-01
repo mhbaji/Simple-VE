@@ -65,6 +65,8 @@ interface State {
   redo: () => void;
   saveNow: () => Promise<boolean>;
   importFiles: (paths: string[]) => Promise<void>;
+  /** Daftarkan satu file sebagai media project; null jika gagal atau project sudah berganti. */
+  addFile: (path: string) => Promise<Media | null>;
   requestProxy: (media: Media) => void;
   seek: (time: number) => void;
   setPlaying: (playing: boolean) => void;
@@ -366,6 +368,14 @@ export const useStore = create<State>((set, get) => {
         set({ save: "gagal", error: `Project gagal disimpan: ${e}` });
         return false;
       }
+    },
+
+    addFile: async (path) => {
+      const dir = get().open?.dir;
+      await get().importFiles([path]);
+      const open = get().open;
+      if (!open || open.dir !== dir) return null;
+      return open.history.doc.media.find((m) => m.path.toLowerCase() === path.toLowerCase()) ?? null;
     },
 
     importFiles: async (paths) => {

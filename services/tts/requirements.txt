@@ -1,0 +1,2 @@
+# Tidak ada paket tambahan: mesin suara adalah audiocpp_cli.exe di folder model,
+# dan waktu per kata memakai services/stt. DLL CUDA 12 dari paket torch.

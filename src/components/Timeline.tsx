@@ -5,6 +5,7 @@ import { docDuration } from "../state/commands";
 import { useStore } from "../state/store";
 import type { Clip, Track, TrackKind } from "../types";
 import { Icon } from "./Icon";
+import { RecordButton, RecordingRow } from "./RecordButton";
 import type { IconName } from "./Icon";
 
 const LABELS: Record<TrackKind, string> = {
@@ -169,6 +170,7 @@ export function Timeline() {
             <Icon name={icon} />
           </button>
         ))}
+        <RecordButton />
         <div className="spacer" />
         <label className="zoom">
           Zoom timeline
@@ -187,8 +189,10 @@ export function Timeline() {
             </div>
           </div>
           {doc.tracks.map((track) => {
+            const recordingRow = track.kind === "music" ? <RecordingRow key="rekaman" zoom={zoom} width={width} /> : null;
             const stacked = track.kind === "video" ? null : lanes(track.clips);
-            return (
+            return [
+            recordingRow,
             <div key={track.id} className={`row ${track.kind}`}
               style={stacked && stacked.count > 1 ? { height: stacked.count * LANE_HEIGHT } : undefined}>
               <div className="track-label">
@@ -235,8 +239,8 @@ export function Timeline() {
                   );
                 })}
               </div>
-            </div>
-            );
+            </div>,
+            ];
           })}
           <div className="playhead" style={{ left: LABEL_WIDTH + time * zoom }} />
         </div>

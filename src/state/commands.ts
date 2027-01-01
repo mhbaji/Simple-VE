@@ -1,6 +1,6 @@
 // Semua aksi edit lewat sini. Perintah berupa data biasa supaya tombol dan
 // asisten AI (tahap 10) memakai jalur yang sama.
-import type { CaptionStyle, Clip, ClipProps, Doc, Media, Ratio, TextStyle, Track, TrackKind, Word } from "../types";
+import type { CaptionStyle, Clip, ClipProps, Doc, Media, Ratio, TextStyle, Track, TrackKind, VoicePart, Word } from "../types";
 import type { Cue } from "../srt";
 import { captionClips, defaultCaptionStyle, followVideo, joinWords, shiftWords, splitWords } from "./captions.ts";
 
@@ -14,6 +14,15 @@ export type Command =
   | { type: "setCaptionTime"; clipId: string; start: number; end: number }
   | { type: "mergeCaption"; clipId: string }
   | { type: "setCaptionStyle"; patch: Partial<CaptionStyle> }
+  | { type: "setVoiceParts"; parts: VoicePart[] }
+  | { type: "addVoiceClip"; clipId: string; mediaId: string; start: number; part?: string }
+  | {
+      type: "placeVoice";
+      time: number;
+      items: { clipId: string; part: string; mediaId: string }[];
+      captions: (Cue & { id: string; words?: Word[]; part: string })[];
+    }
+  | { type: "swapMedia"; clipId: string; mediaId: string; originalId?: string }
   | { type: "moveClip"; clipId: string; toIndex: number }
   | { type: "moveLayer"; clipId: string; start: number }
   | { type: "split"; time: number; targets: { clipId: string; newId: string }[] }
@@ -74,7 +83,7 @@ const emptyTrack = (kind: TrackKind): Track => ({
 });
 
 export function emptyDoc(ratio: Ratio): Doc {
-  return { ratio, media: [], tracks: TRACK_KINDS.map(emptyTrack), captionStyle: defaultCaptionStyle() };
+  return { ratio, media: [], tracks: TRACK_KINDS.map(emptyTrack), captionStyle: defaultCaptionStyle(), voice: [] };
 }
 
 /** Lengkapi project lama yang belum punya properti baru. */
@@ -82,6 +91,7 @@ export function normalizeDoc(doc: Doc): Doc {
   return {
     ...doc,
     captionStyle: { ...defaultCaptionStyle(), ...doc.captionStyle },
+    voice: doc.voice ?? [],
     media: doc.media.map((m) => ({ ...m, kind: m.kind ?? "video" })),
     tracks: TRACK_KINDS.map((kind) => {
       const track = doc.tracks.find((t) => t.kind === kind) ?? emptyTrack(kind);
@@ -286,6 +296,49 @@ function apply(doc: Doc, cmd: Command): Doc {
       const style = { ...doc.captionStyle, ...cmd.patch };
       return JSON.stringify(style) === JSON.stringify(doc.captionStyle) ? doc : { ...doc, captionStyle: style };
     }
+    case "setVoiceParts":
+      return JSON.stringify(cmd.parts) === JSON.stringify(doc.voice) ? doc : { ...doc, voice: cmd.parts };
+    case "addVoiceClip": {
+      const source = media(cmd.mediaId);
+      if (!source) return doc;
+      const clip = { ...newClip(cmd.clipId, source.id, source.duration), start: Math.max(0, cmd.start), part: cmd.part };
+      return editTracks(doc, (clips, t) => (t.kind === "voiceover" ? [...clips, clip] : clips));
+    }
+    case "placeVoice": {
+      if (doc.tracks.find((t) => t.kind === "voiceover")!.locked) return doc;
+      const parts = new Set(cmd.items.map((i) => i.part));
+      let start = Math.max(0, cmd.time);
+      const starts = new Map<string, number>();
+      const voices = cmd.items.flatMap((i) => {
+        const source = media(i.mediaId);
+        if (!source) return [];
+        const clip = { ...newClip(i.clipId, source.id, source.duration), start, part: i.part };
+        starts.set(i.part, start);
+        start += source.duration;
+        return [clip];
+      });
+      if (!voices.length) return doc;
+      // Waktu caption dari naskah dihitung dari awal bagiannya.
+      const captions = cmd.captions.flatMap((c) =>
+        starts.has(c.part)
+          ? [{ ...newClip(c.id, "", c.end - c.start), start: starts.get(c.part)! + c.start, freeze: true,
+              caption: c.text, words: c.words, part: c.part }]
+          : [],
+      );
+      // Bagian yang sudah ada di timeline diganti, tidak ditumpuk.
+      return editTracks(doc, (clips, t) => {
+        if (t.kind === "voiceover") return [...clips.filter((c) => !parts.has(c.part!)), ...voices];
+        if (t.kind === "caption" && captions.length) return [...clips.filter((c) => !parts.has(c.part!)), ...captions];
+        return clips;
+      });
+    }
+    case "swapMedia":
+      if (!media(cmd.mediaId)) return doc;
+      return editTracks(doc, (clips) =>
+        mapClips(clips, (c) =>
+          c.id === cmd.clipId ? patchClip(c, { mediaId: cmd.mediaId, originalId: cmd.originalId }) : c,
+        ),
+      );
     case "moveClip":
       return editTracks(doc, (clips, t) => {
         const from = clips.findIndex((c) => c.id === cmd.clipId);

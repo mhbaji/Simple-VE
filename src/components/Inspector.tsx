@@ -3,6 +3,7 @@ import { timecode } from "../format";
 import { docDuration } from "../state/commands";
 import { FONTS } from "../textImage";
 import { useStore } from "../state/store";
+import { CleanButtons } from "./CleanButtons";
 import type { ClipProps, Crop, TextStyle } from "../types";
 
 interface SliderProps {
@@ -191,6 +192,7 @@ export function Inspector() {
             set({ duck });
             void useStore.getState().ensureLevels();
           })}
+        {!clip.freeze && ids.length === 1 && media?.hasAudio && <CleanButtons clip={clip} media={media} />}
         {!clip.freeze && (
           <div className="pair">
             {main && (

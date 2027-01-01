@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Icon } from "../components/Icon";
 import type { IconName } from "../components/Icon";
 import { CaptionPanel, CaptionStylePanel } from "../components/CaptionPanel";
+import { VoicePanel, VoiceSidePanel } from "../components/VoicePanel";
 import { MediaPanel } from "../components/MediaPanel";
 import { Preview } from "../components/Preview";
 import { TextPanel } from "../components/TextPanel";
@@ -15,7 +16,6 @@ import { useStore } from "../state/store";
 import { SettingsScreen } from "./Settings";
 
 const LATER: [IconName, string, number][] = [
-  ["voice", "Suara", 6],
   ["audio", "Audio", 8],
   ["asset", "Aset", 7],
 ];
@@ -26,7 +26,7 @@ export function Editor() {
   const project = useStore((s) => s.open)!;
   const save = useStore((s) => s.save);
   const { undo, redo, closeProject } = useStore.getState();
-  const [page, setPage] = useState<"media" | "text" | "caption" | "settings">("media");
+  const [page, setPage] = useState<"media" | "text" | "caption" | "voice" | "settings">("media");
   const { past, future, doc } = project.history;
   const job = useExport((s) => s.job);
   const missing = doc.media.filter((m) => project.missing.includes(m.path));
@@ -69,6 +69,9 @@ export function Editor() {
           <button aria-current={page === "caption"} onClick={() => setPage("caption")}>
             <Icon name="caption" size={20} /><span>Caption</span>
           </button>
+          <button aria-current={page === "voice"} onClick={() => setPage("voice")}>
+            <Icon name="voice" size={20} /><span>Suara</span>
+          </button>
           {LATER.map(([icon, label, stage]) => (
             <button key={icon} disabled title={`Tersedia di tahap ${stage}`}>
               <Icon name={icon} size={20} /><span>{label}</span>
@@ -81,6 +84,11 @@ export function Editor() {
         </nav>
         {page === "settings" ? (
           <SettingsScreen />
+        ) : page === "voice" ? (
+          <>
+            <VoicePanel onRecord={() => setPage("media")} />
+            <VoiceSidePanel />
+          </>
         ) : (
           <>
             {page === "caption" ? <CaptionPanel /> : page === "text" ? <TextPanel /> : <MediaPanel />}
@@ -89,7 +97,7 @@ export function Editor() {
           </>
         )}
       </div>
-      {page !== "settings" && page !== "caption" && <Timeline />}
+      {page !== "settings" && page !== "caption" && page !== "voice" && <Timeline />}
     </div>
   );
 }

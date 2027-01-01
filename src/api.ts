@@ -1,5 +1,12 @@
 import type { AudioPiece } from "./render";
 import type { Word } from "./types";
+
+export interface VoiceProfile {
+  id: string;
+  name: string;
+  referenceText: string;
+  reference: string;
+}
 import { invoke } from "@tauri-apps/api/core";
 import type { RenderPlan } from "./render";
 import type { Media, Project, ProjectSummary, Session, Settings } from "./types";
@@ -24,6 +31,16 @@ export const api = {
   transcribe: (pieces: AudioPiece[], samples: number, modelDir: string) =>
     invoke<Word[]>("transcribe", { pieces, samples, modelDir }),
   cancelTranscribe: () => invoke<void>("cancel_transcribe"),
+  listVoices: (libraryDir: string) => invoke<VoiceProfile[]>("list_voices", { libraryDir }),
+  createVoice: (libraryDir: string, modelDir: string, source: string, name: string) =>
+    invoke<void>("create_voice", { libraryDir, modelDir, source, name }),
+  deleteVoice: (libraryDir: string, id: string) => invoke<void>("delete_voice", { libraryDir, id }),
+  speak: (libraryDir: string, modelDir: string, voiceId: string, texts: string[], speed: number) =>
+    invoke<{ path?: string; duration?: number; words?: Word[]; error?: string }[]>("speak", {
+      libraryDir, modelDir, voiceId, texts, speed,
+    }),
+  saveRecording: (libraryDir: string, data: number[]) => invoke<string>("save_recording", { libraryDir, data }),
+  cleanAudio: (libraryDir: string, path: string) => invoke<string>("clean_audio", { libraryDir, path }),
   startExport: (plan: RenderPlan) => invoke<{ size: number; encoder: string }>("start_export", { plan }),
   cancelExport: () => invoke<void>("cancel_export"),
   fileExists: (path: string) => invoke<boolean>("file_exists", { path }),

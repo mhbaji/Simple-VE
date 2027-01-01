@@ -126,6 +126,8 @@ export function followVideo(previous: Doc, next: Doc): Doc {
   const tracks = next.tracks.map((track) => {
     if (track.kind !== "caption" || track.locked || !track.clips.length) return track;
     const clips = track.clips.flatMap((caption) => {
+      // Caption dari naskah mengikuti voice over, bukan potongan video.
+      if (caption.part) return [caption];
       const range = moved(caption, before, after);
       if (!range) return [];
       const [start, end] = range;

@@ -22,6 +22,14 @@ export function groupWords(words: Word[]) {
     if (full) lines.push([word]);
     else line!.push(word);
   }
+  // Jangan tinggalkan satu kata sendirian di ujung kalimat.
+  for (let i = 1; i < lines.length; i++) {
+    const previous = lines[i - 1];
+    const last = previous.at(-1)!;
+    if (lines[i].length === 1 && previous.length > 2 && !/[.?!…,;:]$/.test(last.text) && lines[i][0].start - last.end <= PAUSE) {
+      lines[i].unshift(previous.pop()!);
+    }
+  }
   return lines.map((line, i) => {
     const start = line[0].start;
     const next = lines[i + 1]?.[0].start ?? Infinity;

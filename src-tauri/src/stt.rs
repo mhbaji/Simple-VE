@@ -22,8 +22,8 @@ use crate::{
 
 #[derive(Default)]
 pub struct SttState {
-    running: AtomicBool,
-    cancelled: AtomicBool,
+    pub(crate) running: AtomicBool,
+    pub(crate) cancelled: AtomicBool,
     child: Mutex<Option<Child>>,
 }
 
@@ -46,7 +46,9 @@ fn run(state: &SttState, mut cmd: std::process::Command, mut line: impl FnMut(&s
     *state.child.lock().unwrap() = Some(child);
     // Batal bisa datang tepat sebelum proses tersimpan.
     if state.cancelled.load(Ordering::SeqCst) {
-        let _ = state.child.lock().unwrap().as_mut().map(Child::kill);
+        if let Some(child) = state.child.lock().unwrap().as_mut() {
+            kill_tree(child);
+        }
     }
     let errors = std::thread::spawn(move || {
         let mut text = Vec::new();
@@ -94,38 +96,46 @@ fn mix(state: &SttState, pieces: &[AudioPiece], samples: u64, work: &Path) -> Re
     Ok(wav)
 }
 
-fn recognize(
+/// Jalankan skrip di services/ yang membalas baris JSON: progress, result, atau error.
+pub(crate) fn run_job(
     state: &SttState,
-    wav: &Path,
-    model_dir: &str,
+    script: &str,
+    args: &[&std::ffi::OsStr],
     progress: impl Fn(f64),
-) -> Result<Vec<Word>, String> {
+) -> Result<Value, String> {
     // Di build pengembangan layanan ada di sebelah folder src-tauri.
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../services/stt/transcribe.py");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../services").join(script);
     let mut cmd = tool("python");
-    cmd.env("PYTHONDONTWRITEBYTECODE", "1")
-        .arg("-u")
-        .arg(script)
-        .arg(wav)
-        .args(["--model-dir", model_dir, "--language", "id"]);
-    let mut words = None;
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1").arg("-u").arg(script).args(args);
+    let mut answer = None;
     let mut error = None;
     let result = run(state, cmd, |line| {
-        let Ok(message) = serde_json::from_str::<Value>(line) else { return };
+        let Ok(mut message) = serde_json::from_str::<Value>(line) else { return };
         if let Some(p) = message["progress"].as_f64() {
             progress(p);
         } else if let Some(text) = message["error"].as_str() {
             error = Some(text.to_string());
-        } else if message["words"].is_array() {
-            words = serde_json::from_value(message["words"].clone()).ok();
+        } else if !message["result"].is_null() {
+            answer = Some(message["result"].take());
         }
     });
     // Pesan dari layanan lebih jelas daripada kode keluar proses.
     match (error, result) {
         (Some(text), _) => Err(text),
         (None, Err(e)) => Err(e),
-        (None, Ok(())) => words.ok_or_else(|| "Speech to text tidak memberi hasil".into()),
+        (None, Ok(())) => answer.ok_or_else(|| "Layanan AI tidak memberi hasil".into()),
     }
+}
+
+fn recognize(
+    state: &SttState,
+    wav: &Path,
+    model_dir: &str,
+    progress: impl Fn(f64),
+) -> Result<Vec<Word>, String> {
+    let args = [wav.as_os_str(), "--model-dir".as_ref(), model_dir.as_ref()];
+    let result = run_job(state, "stt/transcribe.py", &args, progress)?;
+    serde_json::from_value(result).map_err(|e| e.to_string())
 }
 
 /// `pieces`: suara timeline yang berisi ucapan; waktu kata yang dikembalikan = waktu timeline.
@@ -141,7 +151,7 @@ pub async fn transcribe(
     }
     let state = app.state::<SttState>();
     if state.running.swap(true, Ordering::SeqCst) {
-        return Err("Auto caption sedang berjalan.".into());
+        return Err("Proses AI lain sedang berjalan.".into());
     }
     state.cancelled.store(false, Ordering::SeqCst);
     let worker = app.clone();
@@ -170,5 +180,13 @@ pub async fn transcribe(
 #[tauri::command]
 pub fn cancel_transcribe(state: State<'_, SttState>) {
     state.cancelled.store(true, Ordering::SeqCst);
-    let _ = state.child.lock().unwrap().as_mut().map(Child::kill);
+    if let Some(child) = state.child.lock().unwrap().as_mut() {
+        kill_tree(child);
+    }
+}
+
+/// Mesin suara berjalan sebagai proses anak dari Python; matikan sekalian.
+fn kill_tree(child: &mut Child) {
+    let _ = tool("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).output();
+    let _ = child.kill();
 }
