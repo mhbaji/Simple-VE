@@ -8,7 +8,7 @@ import { groupWords } from "../src/transcript.ts";
 import { scriptWords } from "../src/voiceScript.ts";
 import { stillDoc } from "../src/thumbnail.ts";
 import { formatSrt, parseSrt } from "../src/srt.ts";
-import { buildPlan, fadeLevel, frameSize, place } from "../src/render.ts";
+import { buildPlan, fadeLevel, frameSize, place, transition } from "../src/render.ts";
 import { DUCK_GAIN, duckEnvelope, gainAt, speechIntervals } from "../src/ducking.ts";
 import type { Doc, Media } from "../src/types.ts";
 
@@ -318,4 +318,10 @@ test("cross dissolve melanjutkan klip sebelumnya tanpa menggeser timeline", () =
   // memilih fade lagi melepas dissolve
   const faded = run(h, { type: "updateClips", clipIds: ["2"], patch: { fadeIn: 0.5 } });
   assert.equal(videoTrack(faded.doc).clips[1].dissolve, 0);
+});
+
+test("tidak ada transisi di luar ujung track", () => {
+  const { doc } = twoClips();
+  const clips = videoTrack(doc).clips;
+  for (const index of [-1, 0, clips.length]) assert.equal(transition(doc, clips, index), null);
 });

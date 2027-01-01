@@ -68,7 +68,7 @@ export function transition(doc: Doc, clips: Clip[], index: number): NonNullable<
   const clip = clips[index];
   if (clip?.mix) return clip.mix;
   const prev = clips[index - 1];
-  if (!prev || !clip.dissolve || clip.fadeIn > 0 || prev.fadeOut > 0) return null;
+  if (!clip?.dissolve || !prev || clip.fadeIn > 0 || prev.fadeOut > 0) return null;
   const source = doc.media.find((m) => m.id === prev.mediaId)!;
   const next = prev.freeze ? prev.in : Math.max(0, Math.min(prev.in + prev.duration * prev.speed, source.duration - 0.1));
   const from: Clip = { ...prev, start: clip.start, in: next, fadeIn: 0, fadeOut: 0, muted: true, dissolve: 0 };
