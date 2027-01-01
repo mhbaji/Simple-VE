@@ -13,6 +13,13 @@ npm install
 npm run tauri dev
 ```
 
+Menjalankan tes:
+
+```
+npm test
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
 ## Struktur
 
 | Folder | Isi |

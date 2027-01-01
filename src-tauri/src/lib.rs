@@ -1,6 +1,24 @@
+mod media;
+mod project;
+mod settings;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            settings::get_settings,
+            settings::save_settings,
+            project::list_projects,
+            project::load_project,
+            project::save_project,
+            project::set_session,
+            project::get_session,
+            project::allow_files,
+            media::probe_media,
+            media::make_thumbnail,
+            media::make_proxy,
+        ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan Simple VE");
 }
