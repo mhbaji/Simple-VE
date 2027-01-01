@@ -1,0 +1,42 @@
+# dependensi dan hasil build
+node_modules/
+dist/
+src-tauri/target/
+.venv/
+__pycache__/
+.env
+
+# data pengguna
+models/
+voices/
+recordings/
+library/
+projects/
+output/
+
+# model AI
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.gguf
+*.bin
+
+# video dan audio
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.wav
+*.mp3
+*.flac
+*.m4a
+
+# log dan berkas editor
+logs/
+*.log
+*.local
+.vscode/
+.idea/
+.DS_Store

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Voice over</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#101216;color:#eef0f4}
+a{color:#f2a541}a:hover{color:#ffc06a}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+</style>
+</helmet>
+<div style="height:700px;display:flex;flex-direction:column;background:#101216">
+<header style="height:60px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid #2a2f39">
+<strong style="font-size:15px">Video Editor</strong>
+<span style="color:#a3acbb;font-size:12px">Tutorial kopi susu · tersimpan otomatis</span>
+<div style="flex:1"></div>
+<button aria-label="Undo" title="Undo" style="min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #2a2f39;background:#222730;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;width:44px;padding:0"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7L4 12l5 5 M4 12h10a6 6 0 0 1 6 6"/></svg></button><button aria-label="Redo" title="Redo" style="min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #2a2f39;background:#222730;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;width:44px;padding:0"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 7l5 5-5 5 M20 12H10a6 6 0 0 0-6 6"/></svg></button>
+<span style="color:#a3acbb;font-size:12px;display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:4px;background:#5fd08a"></span>Asisten AI tersambung</span>
+<a href="Ekspor.dc.html" style="min-height:44px;padding:0 20px;border-radius:8px;border:0;background:#f2a541;color:#1a1204;font-weight:600;font-size:14px;display:inline-flex;align-items:center;box-sizing:border-box;text-decoration:none;color:#1a1204">Ekspor</a>
+</header>
+<div style="flex:1;display:flex;min-height:0"><nav aria-label="Menu utama" style="width:72px;flex-shrink:0;border-right:1px solid #2a2f39;display:flex;flex-direction:column;gap:4px;padding:8px 6px"><a href="Main.dc.html" style="min-height:60px;border-radius:8px;text-decoration:none;background:transparent;color:#a3acbb;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3z M10 9l5 3-5 3z"/></svg><span>Media</span></a><a href="Teks.dc.html" style="min-height:60px;border-radius:8px;text-decoration:none;background:transparent;color:#a3acbb;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14 M12 6v13"/></svg><span>Teks</span></a><a href="Caption.dc.html" style="min-height:60px;border-radius:8px;text-decoration:none;background:transparent;color:#a3acbb;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3z M7 13h4 M13 13h4 M7 16h10"/></svg><span>Caption</span></a><a href="Suara.dc.html" style="min-height:60px;border-radius:8px;text-decoration:none;background:#222730;color:#f2a541;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3"/></svg><span>Suara</span></a><a href="Audio.dc.html" style="min-height:60px;border-radius:8px;text-decoration:none;background:transparent;color:#a3acbb;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2 M7 8v8 M11 4v16 M15 7v10 M19 10v4"/></svg><span>Audio</span></a><a href="Aset.dc.html" style="min-height:60px;border-radius:8px;text-decoration:none;background:transparent;color:#a3acbb;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 5-8 5-8-5z M4 13l8 5 8-5"/></svg><span>Aset</span></a><a href="Pengaturan.dc.html" style="min-height:60px;border-radius:8px;text-decoration:none;background:transparent;color:#a3acbb;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2"/></svg><span>Atur</span></a></nav>
+<main style="flex:1;padding:24px;display:flex;flex-direction:column;gap:12px">
+<h1 style="margin:0;font-size:20px">Voice over dengan suara saya</h1>
+<div style="border:1px solid #2a2f39;border-radius:10px;background:#181b21;padding:14px;display:flex;gap:12px;align-items:center"><span style="color:#a3acbb;font-size:12px;width:20px">1</span><p style="margin:0;flex:1;font-size:14px;line-height:1.5">Halo semua, hari ini kita bikin es kopi susu di rumah.</p><span style="color:#a3acbb;font-size:12px;width:90px">0:04 · siap</span><button style="min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #2a2f39;background:#222730;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;width:110px">Dengarkan</button></div>
+<div style="border:1px solid #2a2f39;border-radius:10px;background:#181b21;padding:14px;display:flex;gap:12px;align-items:center"><span style="color:#a3acbb;font-size:12px;width:20px">2</span><p style="margin:0;flex:1;font-size:14px;line-height:1.5">Pertama, seduh kopinya dulu sampai pekat.</p><span style="color:#a3acbb;font-size:12px;width:90px">0:03 · siap</span><button style="min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #2a2f39;background:#222730;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;width:110px">Dengarkan</button></div>
+<div style="border:1px solid #2a2f39;border-radius:10px;background:#181b21;padding:14px;display:flex;gap:12px;align-items:center"><span style="color:#a3acbb;font-size:12px;width:20px">3</span><p style="margin:0;flex:1;font-size:14px;line-height:1.5">Setelah itu, tuang susunya pelan-pelan.</p><span style="color:#a3acbb;font-size:12px;width:90px">belum dibuat</span><button style="min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #2a2f39;background:#222730;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;width:110px">Generate</button></div>
+<textarea aria-label="Naskah baru" rows="4" placeholder="Ketik atau tempel naskah bagian berikutnya" style="box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #2a2f39;background:#101216;font-size:13px;resize:none"></textarea>
+<div style="display:flex;gap:8px"><button style="min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #2a2f39;background:#222730;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px">Tambah bagian</button><a href="Main.dc.html" style="min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #2a2f39;background:#222730;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px;text-decoration:none;color:#eef0f4"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3"/></svg>Rekam di timeline</a></div>
+</main>
+<aside style="width:300px;border-left:1px solid #2a2f39;padding:20px;display:flex;flex-direction:column;gap:14px">
+<h2 style="margin:0;font-size:13px;font-weight:600">Profil suara</h2>
+<div style="border:1px solid #f2a541;border-radius:10px;padding:12px;font-size:13px">Suara saya<br><span style="color:#a3acbb;font-size:12px">OmniVoice · tersimpan di PC</span></div>
+<label style="display:flex;flex-direction:column;gap:2px;color:#a3acbb;font-size:12px"><span style="display:flex;justify-content:space-between"><span>Kecepatan bicara</span><span>1,0x</span></span><input type="range" aria-label="Kecepatan bicara" style="width:100%;height:28px;accent-color:#f2a541"></label>
+<label style="display:flex;gap:10px;align-items:center;font-size:13px;min-height:44px"><input type="checkbox" checked>Buat caption dari naskah</label>
+<div style="flex:1"></div>
+<button style="min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #2a2f39;background:#222730;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:13px">Generate semua</button>
+<button style="min-height:44px;padding:0 20px;border-radius:8px;border:0;background:#f2a541;color:#1a1204;font-weight:600;font-size:14px">Taruh di timeline</button>
+</aside></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":700}}'>
+class Component extends DCLogic {
+renderVals(){return {};}
+}
+</script>
+</body>
+</html>
