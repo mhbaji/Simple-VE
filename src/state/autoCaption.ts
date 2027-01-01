@@ -1,3 +1,4 @@
+import { ask } from "./confirm";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api } from "../api";
@@ -42,7 +43,7 @@ export const useAutoCaption = create<State>((set, get) => ({
     const { doc } = open.history;
     const pieces = speechPieces(doc);
     const existing = doc.tracks.find((t) => t.kind === "caption")!.clips.length;
-    if (pieces.length && existing && !window.confirm(`Ganti ${existing} baris caption yang ada?`)) return;
+    if (pieces.length && existing && !(await ask(`Ganti ${existing} baris caption yang ada?`))) return;
 
     set({ progress: 0 });
     const stop = await listen<number>("stt-progress", (e) => set({ progress: e.payload }));

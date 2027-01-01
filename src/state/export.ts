@@ -1,7 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { api } from "../api";
-import type { RenderPlan } from "../render";
+import { duckEnvelope, speechIntervals } from "../ducking";
+import { buildPlan } from "../render";
+import type { ExportOptions, RenderPlan } from "../render";
+import { renderCaptions, renderText } from "../textImage";
+import { useStore } from "./store";
 
 export interface Job {
   plan: RenderPlan;
@@ -65,3 +69,13 @@ export const useExport = create<State>((set, get) => {
     cancel: () => api.cancelExport(),
   };
 });
+
+/** Siapkan SRT dan musik yang mengecil, lalu mulai render. Dipakai tombol dan asisten AI. */
+export async function renderProject(options: ExportOptions, srt: { path: string; content: string } | null) {
+  if (srt) await api.writeSrt(srt.path, srt.content);
+  await useStore.getState().ensureLevels();
+  const { open, levels, fail } = useStore.getState();
+  const { doc } = open!.history;
+  const envelope = duckEnvelope(speechIntervals(doc, levels));
+  void useExport.getState().start(buildPlan(doc, options, { envelope, text: renderText, captions: renderCaptions })).catch(fail);
+}

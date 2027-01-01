@@ -1,4 +1,5 @@
 // Library aset (semua project) dan editor template.
+import { ask } from "../state/confirm";
 import { Player } from "@remotion/player";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -88,7 +89,7 @@ export function AssetPanel({ onUsed }: { onUsed: () => void }) {
   };
 
   const remove = async () => {
-    if (!window.confirm(`Hapus aset "${saved!.name}"? Project yang memakainya akan kehilangan filenya.`)) return;
+    if (!(await ask(`Hapus aset "${saved!.name}"? Project yang memakainya akan kehilangan filenya.`))) return;
     await api.deleteAsset(library, saved!.id);
     setDraft(null);
     await load();

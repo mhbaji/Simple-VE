@@ -1,4 +1,5 @@
 // Thumbnail: pilih frame, tambah judul atau aset, simpan PNG/JPG.
+import { ask } from "../state/confirm";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
@@ -127,7 +128,7 @@ export function ThumbnailScreen() {
     const slug = project.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "video";
     const file = `${slug}-thumbnail.${format}`;
     const path = `${settings.outputDir}\\${file}`;
-    if ((await api.fileExists(path)) && !window.confirm(`${file} sudah ada. Timpa?`)) return;
+    if ((await api.fileExists(path)) && !(await ask(`${file} sudah ada. Timpa?`))) return;
     const data = canvas.current!.toDataURL(format === "png" ? "image/png" : "image/jpeg", 0.92).split(",")[1];
     await api.writeImage(path, data);
     setSaved(path);

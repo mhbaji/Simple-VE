@@ -1,0 +1,570 @@
+[
+ {
+  "name": "get_status",
+  "description": "Project yang sedang terbuka, daftar project, dan keadaan ekspor.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "open_project",
+  "description": "Buka project dari daftar get_status.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "dir": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "dir"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "create_project",
+  "description": "Buat project baru lalu buka.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "ratio": {
+     "enum": [
+      "9:16",
+      "16:9"
+     ]
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "get_project",
+  "description": "Isi project: media, track, klip, dan naskah voice over.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "get_transcript",
+  "description": "Baris caption beserta waktunya. Kosong berarti belum dibuat; pakai auto_caption.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "import_media",
+  "description": "Impor file video, gambar, atau audio di PC ini ke project.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "paths": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "paths"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_clip",
+  "description": "Tambahkan video dari media ke ujung track video.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "mediaId": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "mediaId"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_layer",
+  "description": "Taruh gambar/video di track overlay atau audio di track musik/efek pada waktu tertentu.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "mediaId": {
+     "type": "string"
+    },
+    "time": {
+     "type": "number",
+     "description": "Detik di timeline"
+    },
+    "track": {
+     "enum": [
+      "music",
+      "sfx"
+     ],
+     "description": "Hanya untuk audio"
+    }
+   },
+   "required": [
+    "mediaId",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "split",
+  "description": "Potong klip video di waktu tertentu menjadi dua.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "time": {
+     "type": "number",
+     "description": "Detik di timeline"
+    }
+   },
+   "required": [
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "trim",
+  "description": "Geser titik awal atau akhir klip ke waktu timeline tertentu.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "clipId": {
+     "type": "string"
+    },
+    "edge": {
+     "enum": [
+      "start",
+      "end"
+     ]
+    },
+    "time": {
+     "type": "number",
+     "description": "Detik di timeline"
+    }
+   },
+   "required": [
+    "clipId",
+    "edge",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "delete_clips",
+  "description": "Hapus klip dari timeline (file asli tidak tersentuh; bisa di-undo). Termasuk baris caption.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "clipIds": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "clipIds"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "move_clip",
+  "description": "Pindahkan klip video ke urutan lain (0 = paling awal).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "clipId": {
+     "type": "string"
+    },
+    "toIndex": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "clipId",
+    "toIndex"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "set_clip",
+  "description": "Ubah pengaturan klip.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "clipId": {
+     "type": "string"
+    },
+    "volume": {
+     "type": "number",
+     "description": "1 = 100%"
+    },
+    "muted": {
+     "type": "boolean"
+    },
+    "speed": {
+     "type": "number"
+    },
+    "fadeIn": {
+     "type": "number"
+    },
+    "fadeOut": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "clipId"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "auto_caption",
+  "description": "Buat caption otomatis dari suara di timeline (speech to text lokal). Jika sudah ada caption, pemilik diminta konfirmasi di aplikasi.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_captions",
+  "description": "Tambah baris caption sendiri.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "start": {
+        "type": "number",
+        "description": "Detik di timeline"
+       },
+       "end": {
+        "type": "number",
+        "description": "Detik di timeline"
+       },
+       "text": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "start",
+       "end",
+       "text"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "edit_captions",
+  "description": "Perbaiki teks atau waktu baris caption (pakai id dari get_transcript).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "edits": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "clipId": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       },
+       "start": {
+        "type": "number",
+        "description": "Detik di timeline"
+       },
+       "end": {
+        "type": "number",
+        "description": "Detik di timeline"
+       }
+      },
+      "required": [
+       "clipId"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "edits"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add_text",
+  "description": "Tambahkan teks bebas di atas video.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string"
+    },
+    "time": {
+     "type": "number",
+     "description": "Detik di timeline"
+    },
+    "duration": {
+     "type": "number"
+    },
+    "y": {
+     "type": "number",
+     "description": "Geseran tegak dari tengah, -0.5..0.5"
+    }
+   },
+   "required": [
+    "text",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "voice_over",
+  "description": "Buat voice over dengan profil suara pemilik lalu taruh di timeline (tiap teks satu bagian).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "texts": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "time": {
+     "type": "number",
+     "description": "Detik di timeline"
+    },
+    "captions": {
+     "type": "boolean",
+     "description": "Buat caption dari naskah (bawaan: ya)"
+    }
+   },
+   "required": [
+    "texts",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sound_effect",
+  "description": "Buat efek suara, simpan ke library, dan taruh di timeline.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "prompt": {
+     "type": "string",
+     "description": "Deskripsi dalam bahasa Inggris"
+    },
+    "seconds": {
+     "type": "number"
+    },
+    "time": {
+     "type": "number",
+     "description": "Detik di timeline"
+    }
+   },
+   "required": [
+    "prompt",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "list_library",
+  "description": "Aset visual dan audio di library global.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "use_library",
+  "description": "Pakai aset atau audio library di project ini.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "enum": [
+      "aset",
+      "audio"
+     ]
+    },
+    "id": {
+     "type": "string"
+    },
+    "time": {
+     "type": "number",
+     "description": "Detik di timeline"
+    }
+   },
+   "required": [
+    "kind",
+    "id",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "create_asset",
+  "description": "Render aset Remotion, simpan ke library, dan taruh di timeline.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "template": {
+     "enum": [
+      "judul",
+      "lower-third",
+      "cta",
+      "latar"
+     ]
+    },
+    "text": {
+     "type": "string"
+    },
+    "subtext": {
+     "type": "string"
+    },
+    "color": {
+     "type": "string",
+     "description": "#rrggbb"
+    },
+    "duration": {
+     "type": "number"
+    },
+    "time": {
+     "type": "number",
+     "description": "Detik di timeline"
+    }
+   },
+   "required": [
+    "template",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "delete_library_item",
+  "description": "Hapus aset atau audio dari library beserta filenya. Pemilik harus menyetujui di aplikasi.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "enum": [
+      "aset",
+      "audio"
+     ]
+    },
+    "id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "kind",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "export_video",
+  "description": "Mulai ekspor MP4 ke folder hasil. File yang sudah ada hanya ditimpa jika pemilik menyetujui di aplikasi. Pantau dengan get_status.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "fileName": {
+     "type": "string"
+    },
+    "resolution": {
+     "enum": [
+      720,
+      1080
+     ]
+    },
+    "quality": {
+     "enum": [
+      "hemat",
+      "standar",
+      "tinggi"
+     ]
+    },
+    "srt": {
+     "type": "boolean",
+     "description": "Simpan juga file SRT"
+    }
+   },
+   "required": [
+    "fileName"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "undo",
+  "description": "Batalkan perubahan timeline terakhir.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "redo",
+  "description": "Ulangi perubahan yang dibatalkan.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ }
+]

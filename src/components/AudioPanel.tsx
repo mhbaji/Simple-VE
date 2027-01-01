@@ -1,4 +1,5 @@
 // Buat efek suara dan library audio (semua project).
+import { ask } from "../state/confirm";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -109,7 +110,7 @@ export function AudioPanel() {
     }
   };
   const remove = async (sound: Sound) => {
-    if (!window.confirm(`Hapus "${sound.name}" dari library? Project yang memakainya akan kehilangan filenya.`)) return;
+    if (!(await ask(`Hapus "${sound.name}" dari library? Project yang memakainya akan kehilangan filenya.`))) return;
     await api.deleteSound(library, sound.id);
     await load();
   };

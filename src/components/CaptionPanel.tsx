@@ -1,3 +1,4 @@
+import { ask } from "../state/confirm";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { captionSrt } from "../captionFile";
@@ -34,7 +35,7 @@ export function CaptionPanel() {
     if (!path) return;
     const cues = parseSrt(await api.readSrt(path));
     if (!cues.length) return fail("Tidak ada baris caption di file itu.");
-    if (clips.length && !window.confirm(`Ganti ${clips.length} baris caption yang ada?`)) return;
+    if (clips.length && !(await ask(`Ganti ${clips.length} baris caption yang ada?`))) return;
     dispatch({ type: "addCaptions", items: cues.map((c) => ({ ...c, id: uid() })), replace: true });
   };
 

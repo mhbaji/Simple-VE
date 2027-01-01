@@ -13,6 +13,8 @@ pub struct Settings {
     pub default_ratio: String,
     pub grid_size: u32,
     pub output_dir: String,
+    /// Asisten AI di PC ini boleh mengendalikan aplikasi.
+    pub mcp_enabled: bool,
 }
 
 impl Default for Settings {
@@ -25,6 +27,7 @@ impl Default for Settings {
             default_ratio: "9:16".into(),
             grid_size: 8,
             output_dir: String::new(),
+            mcp_enabled: false,
         }
     }
 }

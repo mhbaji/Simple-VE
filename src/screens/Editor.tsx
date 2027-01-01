@@ -15,6 +15,7 @@ import { useShortcuts } from "../shortcuts";
 import { docDuration } from "../state/commands";
 import { useExport } from "../state/export";
 import { useStore } from "../state/store";
+import { useAssistant } from "../state/mcp";
 import { SettingsScreen } from "./Settings";
 
 const SAVE_TEXT = { tersimpan: "tersimpan otomatis", menyimpan: "menyimpan…", gagal: "gagal menyimpan" };
@@ -28,6 +29,8 @@ export function Editor() {
   const job = useExport((s) => s.job);
   const missing = doc.media.filter((m) => project.missing.includes(m.path));
   useShortcuts();
+  // Menyala setelah ada perintah dari asisten selama koneksi diizinkan.
+  const assistant = useAssistant((s) => s.used) && !!useStore.getState().settings?.mcpEnabled;
   const thumbnailAsked = useExport((s) => s.thumbnailAsked);
   useEffect(() => {
     if (!thumbnailAsked) return;
@@ -44,6 +47,7 @@ export function Editor() {
         <strong>Simple VE</strong>
         <span className={save === "gagal" ? "warn" : "muted"}>{project.name} · {SAVE_TEXT[save]}</span>
         <div className="spacer" />
+        {assistant && <span className="assistant">Asisten AI tersambung</span>}
         <button className="icon" aria-label="Undo" title="Undo" disabled={!past.length} onClick={undo}>
           <Icon name="undo" />
         </button>

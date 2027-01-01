@@ -1,3 +1,4 @@
+import { ask } from "../state/confirm";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
@@ -90,7 +91,7 @@ export function VoiceSidePanel() {
     if (source) await addProfile(source, name.trim() || "Suara saya");
   };
   const remove = async (id: string, label: string) => {
-    if (!window.confirm(`Hapus profil suara "${label}"?`)) return;
+    if (!(await ask(`Hapus profil suara "${label}"?`))) return;
     await api.deleteVoice(settings.libraryDir, id);
     await loadProfiles();
   };

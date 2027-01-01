@@ -1,4 +1,5 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { AssistantSettings } from "../components/AssistantSettings";
 import { SHORTCUTS } from "../shortcuts";
 import { useStore } from "../state/store";
 import type { Ratio, Settings } from "../types";
@@ -43,6 +44,7 @@ export function SettingsScreen() {
         </label>
         <span className="muted">Video yang tidak bisa diputar langsung selalu dibuatkan proxy.</span>
       </section>
+      <AssistantSettings />
       <section>
         <h2>Umum</h2>
         <label>

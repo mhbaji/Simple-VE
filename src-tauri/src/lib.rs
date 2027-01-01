@@ -1,5 +1,6 @@
 mod assets;
 mod export;
+mod mcp;
 mod media;
 mod project;
 mod settings;
@@ -13,6 +14,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(export::ExportState::default())
         .manage(stt::SttState::default())
+        .manage(mcp::McpState::default())
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::save_settings,
@@ -51,6 +53,9 @@ pub fn run() {
             export::write_image,
             export::file_exists,
             export::reveal_file,
+            mcp::mcp_set,
+            mcp::mcp_reply,
+            mcp::mcp_bridge_path,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan Simple VE");

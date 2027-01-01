@@ -2,14 +2,13 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { duckEnvelope, speechIntervals } from "../ducking";
-import { renderCaptions, renderText } from "../textImage";
 import { captionSrt } from "../captionFile";
 import { short } from "../format";
-import { buildPlan, estimateBytes, QUALITY } from "../render";
+import { estimateBytes, QUALITY } from "../render";
 import type { ExportOptions } from "../render";
 import { docDuration, videoTrack } from "../state/commands";
-import { useExport } from "../state/export";
+import { ask } from "../state/confirm";
+import { renderProject, useExport } from "../state/export";
 import type { Job } from "../state/export";
 import { useStore } from "../state/store";
 
@@ -25,7 +24,7 @@ function ExportForm() {
   const project = useStore((s) => s.open)!;
   const settings = useStore((s) => s.settings)!;
   const { dispatch, updateSettings, fail } = useStore.getState();
-  const { hide, start } = useExport.getState();
+  const { hide } = useExport.getState();
   const { doc } = project.history;
   const video = videoTrack(doc);
   const first = doc.media.find((m) => m.id === video.clips[0]?.mediaId);
@@ -51,15 +50,14 @@ function ExportForm() {
   const render = async () => {
     const file = /\.mp4$/i.test(name) ? name.trim() : `${name.trim()}.mp4`;
     const output = `${settings.outputDir}\\${file}`;
-    if ((await api.fileExists(output)) && !window.confirm(`${file} sudah ada. Timpa?`)) return;
+    if ((await api.fileExists(output)) && !(await ask(`${file} sudah ada. Timpa?`))) return;
+    let srt = null;
     if (withSrt && captions) {
-      const srt = output.replace(/\.mp4$/i, ".srt");
-      if ((await api.fileExists(srt)) && !window.confirm(`${file.replace(/\.mp4$/i, ".srt")} sudah ada. Timpa?`)) return;
-      await api.writeSrt(srt, captions);
+      const path = output.replace(/\.mp4$/i, ".srt");
+      if ((await api.fileExists(path)) && !(await ask(`${file.replace(/\.mp4$/i, ".srt")} sudah ada. Timpa?`))) return;
+      srt = { path, content: captions };
     }
-    await useStore.getState().ensureLevels();
-    const envelope = duckEnvelope(speechIntervals(doc, useStore.getState().levels));
-    void start(buildPlan(doc, { ...options, output }, { envelope, text: renderText, captions: renderCaptions })).catch(fail);
+    await renderProject({ ...options, output }, srt);
   };
 
   return (

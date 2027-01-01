@@ -173,6 +173,7 @@ export interface Settings {
   defaultRatio: Ratio;
   gridSize: number;
   outputDir: string;
+  mcpEnabled: boolean;
 }
 
 export interface ProjectSummary {

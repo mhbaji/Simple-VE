@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useConfirm } from "./state/confirm";
 import { useExport } from "./state/export";
 import { useStore } from "./state/store";
 
@@ -23,7 +24,7 @@ export function useShortcuts() {
       const input = target.closest("input, select, textarea") as HTMLInputElement | null;
       // Di kolom teks, tombol dipakai untuk mengetik.
       if (input && !["range", "checkbox", "color"].includes(input.type)) return;
-      if (useExport.getState().visible) return;
+      if (useExport.getState().visible || useConfirm.getState().message !== null) return;
       const s = useStore.getState();
       const key = e.key.toLowerCase();
       const arrows = key === "arrowleft" || key === "arrowright";
