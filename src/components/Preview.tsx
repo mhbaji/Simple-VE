@@ -2,12 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { setGain } from "../audio";
 import { duckEnvelope, gainAt, speechIntervals } from "../ducking";
 import { timecode } from "../format";
-import { clipToEnd, cssFilter, fadeLevel, place, rotatedSize } from "../render";
+import { clipToEnd, fadeLevel, transition } from "../render";
 import { docDuration, videoTrack } from "../state/commands";
 import { cacheKey, useStore } from "../state/store";
 import type { Clip, Media } from "../types";
 import { CaptionOverlay } from "./CaptionOverlay";
 import { Layers } from "./Layers";
+import { drawCover, Picture } from "./Picture";
+import { TailLayer } from "./TailLayer";
 import { useFollow, useSource } from "./follow";
 import { Icon } from "./Icon";
 
@@ -112,30 +114,7 @@ export function Preview({ onThumbnail }: { onThumbnail: () => void }) {
     return () => cancelAnimationFrame(frameId);
   }, [playing, track, duration, seekId]);
 
-  /** Latar blur: gambar yang sama diperbesar menutupi bingkai. */
-  const drawBackground = () => {
-    const el = video.current;
-    const target = canvas.current;
-    if (!el || !target || !clip || !media || clip.background !== "blur" || el.readyState < 2) return;
-    const ctx = target.getContext("2d")!;
-    const source = rotatedSize(media, clip.rotate);
-    const { crop } = clip;
-    const cw = source.width * (1 - crop.left - crop.right);
-    const ch = source.height * (1 - crop.top - crop.bottom);
-    const scale = Math.max(target.width / cw, target.height / ch);
-    const fullW = source.width * scale;
-    const fullH = source.height * scale;
-    const left = (target.width - cw * scale) / 2 - crop.left * fullW;
-    const top = (target.height - ch * scale) / 2 - crop.top * fullH;
-    const turned = clip.rotate % 180 !== 0;
-    const [w, h] = turned ? [fullH, fullW] : [fullW, fullH];
-    ctx.save();
-    ctx.translate(left + fullW / 2, top + fullH / 2);
-    ctx.scale(clip.flip ? -1 : 1, 1);
-    ctx.rotate((clip.rotate * Math.PI) / 180);
-    ctx.drawImage(el, -w / 2, -h / 2, w, h);
-    ctx.restore();
-  };
+  const drawBackground = () => drawCover(video.current, canvas.current, clip, media);
 
   useEffect(() => {
     drawBackground();
@@ -143,15 +122,14 @@ export function Preview({ onThumbnail }: { onThumbnail: () => void }) {
     if (el && clip) setGain(el, track.muted || clip.muted || clip.freeze ? 0 : clip.volume * fadeLevel(clip, offset));
   });
 
-  const picture = clip && media && size.width ? place(size, media, clip) : null;
-  let full = { left: 0, top: 0, width: 0, height: 0 };
-  if (picture && clip) {
-    const { crop } = clip;
-    const width = picture.width / (1 - crop.left - crop.right);
-    const height = picture.height / (1 - crop.top - crop.bottom);
-    full = { left: -crop.left * width, top: -crop.top * height, width, height };
-  }
-  const turned = !!clip && clip.rotate % 180 !== 0;
+  // Cross dissolve: klip ini muncul di atas lanjutan klip sebelumnya.
+  const index = clip ? track.clips.indexOf(clip) : -1;
+  const own = transition(doc, track.clips, index);
+  const mix = own && offset < own.length ? offset / own.length : 1;
+  // Siapkan lapisan bawah satu detik sebelum transisi berikutnya.
+  const next = clip && clip.start + clip.duration - time < 1 ? transition(doc, track.clips, index + 1) : null;
+  const under = own && offset < own.length ? own : next;
+  const underMedia = under && doc.media.find((m) => m.id === under.from.mediaId);
 
   let message = "";
   if (!track.clips.length) message = duration ? "" : "Impor video lalu tambahkan ke timeline.";
@@ -181,36 +159,24 @@ export function Preview({ onThumbnail }: { onThumbnail: () => void }) {
       </div>
       <div className="stage">
         <div ref={frame} className={`frame ${doc.ratio === "9:16" ? "tall" : "wide"}`}>
-          <div className="layer" style={{
-            background: clip?.background === "color" ? clip.color : "#000",
-            opacity: clip ? fadeLevel(clip, offset) : 0,
-            visibility: track.hidden || !clip || (!playing && time > videoEnd + 0.001) ? "hidden" : "visible",
-          }}>
-            {clip?.background === "blur" && (
-              <canvas ref={canvas} className="blur-bg"
-                width={doc.ratio === "9:16" ? 90 : 160} height={doc.ratio === "9:16" ? 160 : 90}
-                style={{ filter: `blur(${size.width * 0.03}px) ${cssFilter(clip.adjust) ?? ""}` }} />
-            )}
-            <div className="picture" style={picture ? { ...picture, filter: cssFilter(clip?.adjust) } : { display: "none" }}>
-              <div style={{ position: "absolute", ...full }}>
-                {src && (
-                  <video ref={video} src={src} preload="auto" crossOrigin="anonymous"
-                    style={{
-                      width: turned ? full.height : full.width,
-                      height: turned ? full.width : full.height,
-                      transform: `translate(-50%, -50%) scaleX(${clip?.flip ? -1 : 1}) rotate(${clip?.rotate ?? 0}deg)`,
-                    }}
-                    onLoadedMetadata={sync}
-                    onLoadedData={drawBackground}
-                    onSeeked={drawBackground}
-                    onError={() => {
-                      setPlaying(false);
-                      if (media && !project.cache[cacheKey(media)]?.proxy) requestProxy(media);
-                    }} />
-                )}
-              </div>
-            </div>
-          </div>
+          {under && underMedia && !track.hidden && (
+            <TailLayer key={under.from.id} clip={under.from} media={underMedia} size={size} ratio={doc.ratio}
+              visible={under === own} />
+          )}
+          <Picture clip={clip} media={media} size={size} ratio={doc.ratio} src={src} video={video} canvas={canvas}
+            style={{
+              opacity: clip ? fadeLevel(clip, offset) * mix : 0,
+              visibility: track.hidden || !clip || (!playing && time > videoEnd + 0.001) ? "hidden" : "visible",
+            }}
+            events={{
+              onLoadedMetadata: sync,
+              onLoadedData: drawBackground,
+              onSeeked: drawBackground,
+              onError: () => {
+                setPlaying(false);
+                if (media && !project.cache[cacheKey(media)]?.proxy) requestProxy(media);
+              },
+            }} />
           <Layers size={size} grid={grid} />
           <CaptionOverlay size={size} />
           {message && <p className="frame-message">{message}</p>}

@@ -246,6 +246,18 @@ export function Inspector() {
             </button>
           </>
         )}
+        {main && ids.length === 1 && track.clips[0].id !== clip.id && (
+          <>
+            <button aria-pressed={!!clip.dissolve}
+              onClick={() => set({ dissolve: clip.dissolve ? 0 : Math.min(0.5, clip.duration) })}>
+              Cross dissolve dari klip sebelumnya
+            </button>
+            {!!clip.dissolve && (
+              <Slider label="Lama cross dissolve" value={clip.dissolve} min={0.1} max={3} step={0.1}
+                text={`${clip.dissolve.toFixed(1)} dtk`} onChange={(v) => set({ dissolve: v }, "dissolve")} />
+            )}
+          </>
+        )}
         {!caption && !clip.blurBox && (
           <div className="pair">
             {fade("fadeIn", "Fade masuk")}

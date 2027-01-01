@@ -162,6 +162,7 @@ function cut(clip: Clip, time: number, newId: string): [Clip, Clip] | null {
       in: clip.freeze ? clip.in : clip.in + left * clip.speed,
       duration: right,
       fadeIn: 0,
+      dissolve: 0,
     },
   ];
 }
@@ -446,6 +447,7 @@ function apply(doc: Doc, cmd: Command): Doc {
             muted: true,
             fadeIn: 0,
             fadeOut: 0,
+            dissolve: 0,
           };
           const parts = cut(c, cmd.time, cmd.ids[1]);
           if (parts) return [parts[0], still, parts[1]];
@@ -453,8 +455,22 @@ function apply(doc: Doc, cmd: Command): Doc {
         });
       });
     case "updateClips":
-      return editTracks(doc, (clips) =>
-        mapClips(clips, (c) => (cmd.clipIds.includes(c.id) ? patchClip(c, cmd.patch) : c)),
+      return editTracks(doc, (clips, track) =>
+        mapClips(clips, (c) => {
+          const chosen = (x?: Clip) => !!x && cmd.clipIds.includes(x.id);
+          let next = chosen(c) ? patchClip(c, cmd.patch) : c;
+          if (track.kind !== "video") return next;
+          // Fade dan cross dissolve di satu sambungan saling menggantikan: yang terakhir dipilih berlaku.
+          const i = clips.indexOf(c);
+          const { dissolve, fadeIn, fadeOut } = cmd.patch;
+          if (dissolve) {
+            if (chosen(c) && i > 0) next = patchClip(next, { fadeIn: 0 });
+            if (chosen(clips[i + 1])) next = patchClip(next, { fadeOut: 0 });
+          }
+          if (fadeIn && chosen(c) && next.dissolve) next = patchClip(next, { dissolve: 0 });
+          if (fadeOut && chosen(clips[i - 1]) && next.dissolve) next = patchClip(next, { dissolve: 0 });
+          return next;
+        }),
       );
     case "setSpeed": {
       const speed = Math.max(MIN_SPEED, Math.min(cmd.speed, MAX_SPEED));

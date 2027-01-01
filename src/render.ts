@@ -59,6 +59,22 @@ export function fadeLevel(clip: Clip, offset: number): number {
   return Math.max(0, Math.min(1, fadeIn, fadeOut));
 }
 
+/**
+ * Cross dissolve di awal klip video ke-`index`: klip sebelumnya dilanjutkan di bawah
+ * klip ini (frame terakhirnya ditahan jika sumbernya habis), tanpa menggeser timeline.
+ * Fade di sambungan yang sama didahulukan, karena keduanya tidak bisa digabung.
+ */
+export function transition(doc: Doc, clips: Clip[], index: number): NonNullable<Clip["mix"]> | null {
+  const clip = clips[index];
+  if (clip?.mix) return clip.mix;
+  const prev = clips[index - 1];
+  if (!prev || !clip.dissolve || clip.fadeIn > 0 || prev.fadeOut > 0) return null;
+  const source = doc.media.find((m) => m.id === prev.mediaId)!;
+  const next = prev.freeze ? prev.in : Math.max(0, Math.min(prev.in + prev.duration * prev.speed, source.duration - 0.1));
+  const from: Clip = { ...prev, start: clip.start, in: next, fadeIn: 0, fadeOut: 0, muted: true, dissolve: 0 };
+  return { from, length: Math.min(clip.dissolve, clip.duration), offset: 0 };
+}
+
 export const QUALITY = {
   hemat: { label: "Hemat", kbps: { 720: 2000, 1080: 4000 } },
   standar: { label: "Standar", kbps: { 720: 4000, 1080: 8000 } },
@@ -105,6 +121,8 @@ export interface Segment extends Piece {
   blur: boolean;
   color: string;
   adjust?: [number, number, number];
+  /** Cross dissolve: gambar klip sebelumnya di bawah; `frames` lama, `offset` yang sudah lewat. */
+  mix?: { tail: Segment; frames: number; offset: number };
 }
 
 /** Gambar, B-roll, atau teks di atas video utama. */
@@ -221,17 +239,10 @@ export function buildPlan(
     };
   };
 
-  const segments: RenderPlan["segments"] = [];
-  for (const clip of video.clips) {
-    const frames = at(clip.start + clip.duration) - at(clip.start);
-    if (frames <= 0) continue;
-    // Track disembunyikan: gambar hitam, tetapi suaranya tetap ikut kecuali dibisukan.
-    if (video.hidden && video.muted) {
-      segments.push({ frames, blank: true });
-      continue;
-    }
+  /** Satu klip video sebagai potongan gambar penuh sepanjang `frames`. */
+  const segment = (clip: Clip, frames: number): Segment => {
     const p = place(frame, media(clip.mediaId), clip);
-    segments.push({
+    return {
       ...piece(clip, video.muted),
       frames,
       freeze: clip.freeze,
@@ -246,8 +257,28 @@ export function buildPlan(
       color: video.hidden ? "#000000" : clip.color,
       adjust: adjustFactors(clip.adjust),
       ...(video.hidden ? { x: frame.width, y: frame.height } : {}),
-    });
-  }
+    };
+  };
+
+  const segments: RenderPlan["segments"] = [];
+  video.clips.forEach((clip, index) => {
+    const frames = at(clip.start + clip.duration) - at(clip.start);
+    if (frames <= 0) return;
+    // Track disembunyikan: gambar hitam, tetapi suaranya tetap ikut kecuali dibisukan.
+    if (video.hidden && video.muted) {
+      segments.push({ frames, blank: true });
+      return;
+    }
+    const out = segment(clip, frames);
+    const t = video.hidden ? null : transition(doc, video.clips, index);
+    if (t && at(t.length) > 0) {
+      const tail = segment(t.from, frames);
+      tail.length = t.from.freeze ? 1 : t.length * t.from.speed;
+      tail.volume = 0;
+      out.mix = { tail, frames: at(t.length), offset: at(t.offset) };
+    }
+    segments.push(out);
+  });
 
   const end = docDuration(doc);
   const audio: AudioPiece[] = doc.tracks

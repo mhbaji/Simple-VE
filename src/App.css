@@ -291,3 +291,5 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .assistant::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #5fd08a; }
 .clients { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings textarea { width: 100%; font: 12px Consolas, monospace; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px; resize: vertical; white-space: pre; }
+/* penanda cross dissolve di awal klip */
+.clip.dissolve::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 14px; background: linear-gradient(to top right, var(--accent, #f2a541) 50%, transparent 50%); pointer-events: none; }

@@ -226,7 +226,7 @@ export function Timeline() {
                   ].filter(Boolean).join(" ");
                   return (
                     <div key={clip.id} title={name}
-                      className={`clip ${selected.includes(clip.id) ? "selected" : ""} ${shown ? "moving" : ""}`}
+                      className={`clip ${selected.includes(clip.id) ? "selected" : ""} ${shown ? "moving" : ""} ${track.kind === "video" && clip.dissolve ? "dissolve" : ""}`}
                       style={{ ...lane, left: shown?.left ?? clip.start * zoom, width: Math.max(2, (shown?.width ?? clip.duration * zoom) - 2) }}
                       onPointerDown={(e) => grab(e, track, clip)}>
                       {marks && <b>{marks}</b>}

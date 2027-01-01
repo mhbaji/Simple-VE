@@ -66,6 +66,16 @@ pub struct Segment {
     color: String,
     #[serde(default)]
     adjust: Option<[f64; 3]>,
+    #[serde(default)]
+    mix: Option<Mix>,
+}
+
+/// Cross dissolve: gambar klip sebelumnya di bawah potongan ini.
+#[derive(Deserialize, Clone)]
+pub struct Mix {
+    tail: Box<Segment>,
+    frames: u64,
+    offset: u64,
 }
 
 #[derive(Deserialize, Clone)]
@@ -211,7 +221,8 @@ pub(crate) fn audio_chain(p: &Piece, samples: u64) -> String {
     f
 }
 
-fn video_graph(s: &Segment, plan: &Plan) -> String {
+/// Gambar penuh satu klip dari input nomor `input`, keluar di label [base{tag}].
+fn video_graph(s: &Segment, plan: &Plan, input: usize, tag: &str) -> String {
     let fps = plan.fps;
     let (fw, fh) = (plan.width, plan.height);
     let mut pre = String::new();
@@ -226,17 +237,17 @@ fn video_graph(s: &Segment, plan: &Plan) -> String {
     let mut graph = if s.blur {
         // Sama dengan preview: gambar diperbesar menutupi bingkai lalu diburamkan 3% lebar.
         format!(
-            "[0:v:0]{pre},split=2[a][b];[a]{fg}[fg];[b]scale={fw}:{fh}:force_original_aspect_ratio=increase,crop={fw}:{fh},gblur=sigma={:.2},setsar=1{rgb}{adjust}[bg];",
+            "[{input}:v:0]{pre},split=2[a{tag}][b{tag}];[a{tag}]{fg}[fg{tag}];[b{tag}]scale={fw}:{fh}:force_original_aspect_ratio=increase,crop={fw}:{fh},gblur=sigma={:.2},setsar=1{rgb}{adjust}[bg{tag}];",
             fw as f64 * 0.03
         )
     } else {
         format!(
-            "color=c={}:s={fw}x{fh}:r={fps}[bg];[0:v:0]{pre},{fg}[fg];",
+            "color=c={}:s={fw}x{fh}:r={fps}[bg{tag}];[{input}:v:0]{pre},{fg}[fg{tag}];",
             color(&s.color)
         )
     };
     graph += &format!(
-        "[bg][fg]overlay=x={}:y={},tpad=stop=-1:stop_mode=clone,trim=end_frame={},setpts=N/({fps}*TB)",
+        "[bg{tag}][fg{tag}]overlay=x={}:y={},tpad=stop=-1:stop_mode=clone,trim=end_frame={},setpts=N/({fps}*TB)",
         s.x, s.y, s.frames
     );
     let seconds = s.frames as f64 / fps as f64;
@@ -250,7 +261,7 @@ fn video_graph(s: &Segment, plan: &Plan) -> String {
             s.piece.fade_out
         );
     }
-    graph + ",format=yuv420p[base]"
+    graph + &format!(",format=yuv420p[base{tag}]")
 }
 
 /// Kecerahan, kontras, saturasi dengan rumus filter CSS (dipakai preview), di ruang RGB.
@@ -462,7 +473,25 @@ fn segment_command(part: &Part, plan: &Plan, work: &Path, start: u64, nvenc: boo
                 inputs = 2;
                 format!("[1:a]atrim=end_sample={samples}[a]")
             };
-            format!("{};{audio}", video_graph(s, plan))
+            let video = match &s.mix {
+                None => video_graph(s, plan, 0, ""),
+                Some(mix) => {
+                    let t = &mix.tail.piece;
+                    cmd.args(["-ss", &format!("{:.6}", t.from), "-t", &format!("{:.6}", t.length + 0.5), "-i"])
+                        .arg(&t.path);
+                    let under = video_graph(&mix.tail, plan, inputs, "t");
+                    let over = video_graph(s, plan, 0, "m");
+                    inputs += 1;
+                    // Klip baru muncul di atas klip lama, dengan hitungan yang sama seperti preview.
+                    let fps = plan.fps as f64;
+                    format!(
+                        "{under};{over};[basem]format=yuva420p,setpts=PTS+{:.6}/TB,fade=t=in:st=0:d={:.4}:alpha=1,setpts=PTS-STARTPTS[top];[baset][top]overlay,format=yuv420p[base]",
+                        mix.offset as f64 / fps,
+                        mix.frames as f64 / fps
+                    )
+                }
+            };
+            format!("{video};{audio}")
         }
     };
     graph += &add_layers(&mut cmd, plan, work, start, part.frames(), inputs);

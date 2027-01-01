@@ -300,3 +300,22 @@ test("kotak blur dan warna masuk rencana ekspor; frame thumbnail diambil di posi
   assert.equal(still.tracks.find((t) => t.kind === "overlay")!.clips.length, 1);
   assert.equal(stillDoc(doc, 0.5).tracks.find((t) => t.kind === "overlay")!.clips.length, 0);
 });
+
+test("cross dissolve melanjutkan klip sebelumnya tanpa menggeser timeline", () => {
+  const options = { resolution: 720, fps: 30, quality: "standar", encoder: "cpu", output: "x.mp4" } as const;
+  let h = run(twoClips(), { type: "updateClips", clipIds: ["1"], patch: { fadeOut: 1 } });
+  h = run(h, { type: "trim", clipId: "1", edge: "end", time: 3 });
+  h = run(h, { type: "updateClips", clipIds: ["2"], patch: { dissolve: 1 } });
+  // fade di sambungan yang sama dilepas, durasi tetap
+  assert.equal(videoTrack(h.doc).clips[0].fadeOut, 0);
+  assert.equal(docDuration(h.doc), 9);
+  const [first, second] = buildPlan(h.doc, options).segments as any[];
+  assert.equal(first.mix, undefined);
+  assert.deepEqual([second.mix.frames, second.mix.offset, second.mix.tail.from, second.mix.tail.volume], [30, 0, 3, 0]);
+  // thumbnail di tengah dissolve tetap memuat klip lama
+  const still = buildPlan(stillDoc(h.doc, 3.5), options).segments[0] as any;
+  assert.deepEqual([still.mix.offset, still.mix.frames, still.mix.tail.from], [15, 30, 3.5]);
+  // memilih fade lagi melepas dissolve
+  const faded = run(h, { type: "updateClips", clipIds: ["2"], patch: { fadeIn: 0.5 } });
+  assert.equal(videoTrack(faded.doc).clips[1].dissolve, 0);
+});

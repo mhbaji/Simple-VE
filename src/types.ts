@@ -97,6 +97,10 @@ export interface ClipProps {
   rotate: 0 | 90 | 180 | 270;
   flip: boolean;
   crop: Crop;
+  /** Cross dissolve dari klip video sebelumnya, detik; 0 atau kosong = potongan biasa. */
+  dissolve?: number;
+  /** Hanya diisi saat merender satu frame (thumbnail). */
+  mix?: { from: Clip; length: number; offset: number };
   background: "color" | "blur";
   color: string; // #rrggbb
   /** Menu Advance: -100..100, 0 = asli. */

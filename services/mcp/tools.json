@@ -236,6 +236,10 @@
     "fadeIn": {
      "type": "number"
     },
+    "dissolve": {
+     "type": "number",
+     "description": "Cross dissolve dari klip video sebelumnya, detik (0 = tanpa)"
+    },
     "fadeOut": {
      "type": "number"
     }
