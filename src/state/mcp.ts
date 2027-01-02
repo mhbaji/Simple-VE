@@ -49,7 +49,7 @@ function apply(...commands: Command[]) {
   commands.forEach((c) => dispatch(c, group));
   endGroup();
   if (project().history === before) {
-    throw new Error("Tidak ada yang berubah. Periksa id, waktu, dan apakah track-nya terkunci.");
+    throw new Error("Tidak ada yang berubah. Periksa id, waktu, dan apakah barisnya terkunci.");
   }
 }
 
@@ -279,11 +279,11 @@ const TOOLS: Record<string, (args: any) => Promise<unknown>> = {
     project();
     const item = await libraryItem(kind, id);
     const media = await addFile(item.file);
-    // Latar menutupi seluruh bingkai, jadi masuk track video.
+    // Latar menutupi seluruh bingkai, jadi masuk baris utama.
     if ("template" in item && !TEMPLATES[item.template].alpha) {
       const clipId = uid();
       apply({ type: "addClip", clipId, mediaId: media.id });
-      return { clipId, note: "Latar ditambahkan di ujung track video." };
+      return { clipId, note: "Latar ditambahkan di ujung baris utama." };
     }
     return { clipId: place(media.id, time, "kind" in item ? (item.kind === "musik" ? "music" : "sfx") : undefined) };
   },
