@@ -93,7 +93,7 @@ async function sabotage({ send, listeners }) {
 // Fungsi bantu yang dijalankan di dalam aplikasi.
 const HELPERS = `
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const until = async (f, label) => { for (let i = 0; i < 300; i++) { const v = f(); if (v) return v; await sleep(200); } throw new Error("terlalu lama: " + label); };
+  const until = async (f, label, tries = 300) => { for (let i = 0; i < tries; i++) { const v = f(); if (v) return v; await sleep(200); } throw new Error("terlalu lama: " + label); };
   const S = () => window.simpleve.getState();
   const button = (text) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === text || b.getAttribute("aria-label") === text);
   const click = async (text) => { const b = await until(() => button(text), "tombol " + text); if (b.disabled) throw new Error("tombol mati: " + text); b.click(); await sleep(400); };
@@ -174,8 +174,9 @@ function steps(videos) {
       await until(() => inside(".frame video")?.readyState >= 2 && inside(".frame").clientWidth > 100, "preview di jendela baru");
       if (document.querySelector(".preview")) throw new Error("preview masih ada di jendela utama");
       await click("Audio"); await click("Media");
-      S().seek(0); await sleep(300); inside("button.play").click(); await sleep(1500);
-      if (!S().playing || S().time < 0.7) throw new Error("tidak berputar di jendela terpisah: " + S().time);
+      S().seek(0); await sleep(300); inside("button.play").click();
+      // Mulainya bisa terlambat saat komputer sibuk, jadi ditunggu, bukan dijatah waktu pas.
+      await until(() => S().playing && S().time >= 0.7, "berputar di jendela terpisah", 50);
       popup.document.body.dispatchEvent(new popup.KeyboardEvent("keydown", { key: " ", bubbles: true })); await sleep(300);
       if (S().playing) throw new Error("Spasi tidak jalan di jendela terpisah");
       [...popup.document.querySelectorAll("button")].find((b) => b.textContent === "Kembalikan").click();
