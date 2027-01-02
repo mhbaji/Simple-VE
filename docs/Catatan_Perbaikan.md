@@ -6,6 +6,14 @@ Dicatat dulu, dikerjakan nanti.
 
 Urutan pengerjaan yang diusulkan ada di [Analisis_Pengembangan.md](Analisis_Pengembangan.md).
 
+### 4. Profil suara dibuat tanpa membuka project (dicatat 2 Januari 2027)
+
+Permintaan pemilik: pembuatan profil suara bisa dilakukan tanpa masuk ke project dulu, dengan tampilan sendiri.
+
+Bahan untuk saat dikerjakan:
+- Sekarang hanya bisa dari menu **Suara** di dalam project.
+- Profil sudah disimpan di library (`library\suara`), bukan di project, jadi dipakai bersama oleh semua project.
+
 ### 2. Preview besar dan bisa dilepas (dicatat 2 Januari 2027)
 
 **Selesai dikerjakan (tahap 13).** Permintaan pemilik: preview sekarang terlalu kecil. Taruh di sebelah kanan, setinggi mungkin, mendekati lebar desktop, dan bisa dilepas menjadi jendela sendiri sesuai keinginan.
