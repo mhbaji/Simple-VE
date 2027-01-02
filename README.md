@@ -45,7 +45,7 @@ Installer tidak ditandatangani, jadi Windows SmartScreen bisa menampilkan pering
 
 Project, library, dan hasil ekspor disimpan di `Documents\SimpleVE` (bisa diubah di menu Atur). Menghapus aplikasi tidak menghapus folder itu.
 
-Sambungan asisten AI: lihat [docs/Sambungan_Asisten_AI.md](docs/Sambungan_Asisten_AI.md). Setelah memasang aplikasi, salin ulang konfigurasinya dari menu Atur, karena lokasi `bridge.mjs` berubah.
+Sambungan asisten AI: lihat [docs/Sambungan_Asisten_AI.md](docs/Sambungan_Asisten_AI.md). Panduan khusus untuk Claude di sesi lain: [docs/Panduan_Claude.md](docs/Panduan_Claude.md). Setelah memasang aplikasi, salin ulang konfigurasinya dari menu Atur, karena lokasi `bridge.mjs` berubah.
 
 ## Waktu render
 
