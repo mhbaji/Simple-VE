@@ -84,6 +84,14 @@ npm test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+Uji tampilan (menjalankan aplikasi, menjelajahi semua layar, memutar sampai habis, dan ekspor):
+
+```
+npm run uji:tampilan
+```
+
+Sekitar satu sampai dua menit (pertama kali lebih lama karena membangun aplikasi uji). Jendela aplikasi uji akan muncul dan bergerak sendiri; jangan disentuh. Pengaturan dan project Anda tidak dipakai. Jika gagal, disebutkan langkahnya dan disimpan gambar layarnya.
+
 ## Struktur
 
 | Folder | Isi |

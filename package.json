@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "node --test tests/commands.test.ts",
     "tauri": "tauri",
+    "uji:tampilan": "node tests/ui/smoke.mjs",
     "installer": "node scripts/siapkan-runtime.mjs && tauri build --config src-tauri/tauri.installer.conf.json"
   },
   "dependencies": {
