@@ -72,8 +72,8 @@ Dikerjakan setelah timeline, karena arti "audio yang aktif" bergantung pada susu
 ## Keputusan
 
 - **Susunan klip tetap merapat otomatis** hanya untuk baris gambar utama (paling bawah); baris overlay bebas, bisa ditaruh di waktu mana saja (diputuskan 2 Januari 2027). Ini membuat tahap 14 lebih ringan daripada timeline bebas.
+- **Gambar dan suara satu video dipotong, digeser, dan dihapus bersama**, dengan pilihan untuk melepas pasangannya (diputuskan 2 Januari 2027).
 
 ## Yang masih perlu diputuskan pemilik
 
-1. **Pasangan gambar dan suara:** dipotong dan digeser bersama, dengan pilihan untuk melepasnya?
-2. **Auto caption:** apakah perilaku di atas sudah sesuai maksud tombol nyala/mati?
+1. **Auto caption:** apakah perilaku di atas sudah sesuai maksud tombol nyala/mati?

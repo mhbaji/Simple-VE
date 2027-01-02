@@ -26,12 +26,12 @@ Tambahan: hanya ada **dua jenis baris**, yaitu gambar dan audio, supaya lebih um
 
 Bahan untuk saat dikerjakan:
 - Diputuskan pemilik: hanya baris gambar utama yang **merapat** otomatis; baris overlay bebas.
+- Diputuskan pemilik: gambar dan suara satu video **dipotong, digeser, dan dihapus bersama**, dengan pilihan melepas pasangannya.
 - Pemahaman sementara: baris **gambar** menampung video, foto, B-roll, teks, aset, dan kotak blur; baris **audio** menampung suara video, voice over, musik, dan efek suara. Yang di baris atas menutupi yang di bawah.
 - Diputuskan pemilik: caption ikut baris gambar biasa, tanpa baris khusus. Klipnya tetap ditandai sebagai caption, supaya gaya caption bersama dan ekspor SRT tetap jalan.
 - Perlu dipastikan: fitur yang bergantung pada jenis baris, yaitu musik mengecil otomatis saat ada suara, perlu penanda pengganti.
 - Sekarang jenis barisnya tetap, satu untuk tiap jenis. Banyak baris mengubah susunan dasar timeline, preview, dan ekspor, dan project lama harus tetap bisa dibuka.
 - Sekarang suara menempel di klip video. Pemisahan hanya manual (pisah audio), ke baris **Audio klip**.
 - Perlu dipastikan dengan pemilik, mengikuti Kdenlive atau tidak:
-  - potong, geser, dan hapus berlaku ke pasangan gambar dan suara sekaligus;
   - gelombang suara terlihat di baris audio, cuplikan gambar di baris video;
   - urutan dan tinggi baris.
