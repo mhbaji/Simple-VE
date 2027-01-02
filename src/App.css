@@ -84,14 +84,22 @@ input[type="range"], input[type="checkbox"] { accent-color: var(--accent); }
 .editor { height: 100%; display: flex; flex-direction: column; }
 header { height: 60px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--line); }
 header strong { font-size: 15px; }
+.editor-main { flex: 1; min-height: 0; display: flex; }
+.editor-left { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .editor-body { flex: 1; min-height: 0; display: flex; }
+.editor-body .inspector { margin-left: auto; }
+.editor-body .media-panel { width: auto; flex: 1; min-width: 240px; }
+.splitter { width: 6px; flex-shrink: 0; cursor: col-resize; background: var(--line); touch-action: none; }
+.splitter:hover, .splitter:focus-visible { background: var(--accent); }
+.preview-column { flex-shrink: 0; min-width: 0; display: flex; }
+.popup-root { height: 100vh; display: flex; }
 nav { width: 72px; flex-shrink: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-right: 1px solid var(--line); }
 nav button { min-height: 46px; flex-shrink: 0; flex-direction: column; gap: 2px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 11px; }
 nav button[aria-current="true"] { background: var(--button); color: var(--accent); }
 
 .media-panel { width: 240px; flex-shrink: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-right: 1px solid var(--line); background: var(--panel); }
 .media-panel > * { flex-shrink: 0; }
-.media-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; align-content: start; }
 .media-card { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .media-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .badge { position: absolute; right: 4px; bottom: 4px; padding: 1px 5px; border-radius: 4px; background: #000b; font-size: 11px; }
@@ -101,6 +109,9 @@ nav button[aria-current="true"] { background: var(--button); color: var(--accent
 
 .preview { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; background: #0b0d10; }
 .toolbar, .transport { display: flex; align-items: center; gap: 8px; }
+.toolbar { flex-wrap: wrap; justify-content: center; }
+.preview .toolbar { gap: 6px; }
+.preview .toolbar button { padding-inline: 10px; }
 .stage { flex: 1; min-height: 0; width: 100%; container-type: size; display: flex; align-items: center; justify-content: center; }
 .frame { position: relative; overflow: hidden; border-radius: 4px; background: #000; }
 .frame.tall { width: min(100cqw, 100cqh * 9 / 16); aspect-ratio: 9 / 16; }

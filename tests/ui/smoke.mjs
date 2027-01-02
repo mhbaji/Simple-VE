@@ -131,6 +131,21 @@ function steps(videos) {
     ["rasio, grid, dan area aman", `for (const name of ["16:9", "9:16", "Grid", "Area aman", "Grid", "Area aman"]) await click(name);`],
     ["undo dan redo", `await click("Undo"); await click("Undo"); await click("Redo"); await click("Redo");`],
     ["semua menu saat berisi", menus],
+    ["preview dilepas ke jendela sendiri, lalu dikembalikan", `window.previewWindow = null; await click("Lepas");
+      const popup = await until(() => window.previewWindow, "jendela preview");
+      const inside = (s) => popup.document.querySelector(s);
+      await until(() => inside(".frame video")?.readyState >= 2 && inside(".frame").clientWidth > 100, "preview di jendela baru");
+      if (document.querySelector(".preview")) throw new Error("preview masih ada di jendela utama");
+      await click("Audio"); await click("Media");
+      S().seek(0); await sleep(300); inside("button.play").click(); await sleep(1500);
+      if (!S().playing || S().time < 0.7) throw new Error("tidak berputar di jendela terpisah: " + S().time);
+      popup.document.body.dispatchEvent(new popup.KeyboardEvent("keydown", { key: " ", bubbles: true })); await sleep(300);
+      if (S().playing) throw new Error("Spasi tidak jalan di jendela terpisah");
+      [...popup.document.querySelectorAll("button")].find((b) => b.textContent === "Kembalikan").click();
+      await until(() => document.querySelector(".preview-column .frame video") && popup.closed !== undefined, "preview kembali"); await playToEnd();
+      window.previewWindow = null; await click("Lepas"); const again = await until(() => window.previewWindow, "jendela preview kedua");
+      await until(() => again.document.querySelector(".frame video"), "preview di jendela kedua");
+      await window.__TAURI_INTERNALS__.invoke("close_preview"); await until(() => document.querySelector(".preview-column"), "kembali setelah jendela ditutup");`],
     ["thumbnail", `await click("Thumbnail"); await until(() => document.querySelectorAll(".strip img").length === 6, "cuplikan thumbnail"); await click("Media");`],
     ["ekspor", `await click("Ekspor"); await click("Mulai render");
       await until(() => /Render selesai|Render gagal/.test(document.querySelector(".modal")?.innerText ?? ""), "render");

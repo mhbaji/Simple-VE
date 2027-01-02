@@ -8,7 +8,7 @@ Urutan pengerjaan yang diusulkan ada di [Analisis_Pengembangan.md](Analisis_Peng
 
 ### 2. Preview besar dan bisa dilepas (dicatat 2 Januari 2027)
 
-Permintaan pemilik: preview sekarang terlalu kecil. Taruh di sebelah kanan, setinggi mungkin, mendekati lebar desktop, dan bisa dilepas menjadi jendela sendiri sesuai keinginan.
+**Selesai dikerjakan (tahap 13).** Permintaan pemilik: preview sekarang terlalu kecil. Taruh di sebelah kanan, setinggi mungkin, mendekati lebar desktop, dan bisa dilepas menjadi jendela sendiri sesuai keinginan.
 
 ### 3. Tombol auto caption di halaman edit (dicatat 2 Januari 2027)
 

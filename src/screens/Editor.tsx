@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { ThumbnailScreen } from "./Thumbnail";
 import { Icon } from "../components/Icon";
 import { CaptionPanel, CaptionStylePanel } from "../components/CaptionPanel";
@@ -12,6 +13,8 @@ import { Timeline } from "../components/Timeline";
 import { Inspector } from "../components/Inspector";
 import { pickRelink } from "../relink";
 import { useShortcuts } from "../shortcuts";
+import { usePreviewWindow } from "../previewWindow";
+import { PreviewColumn } from "../components/PreviewColumn";
 import { docDuration } from "../state/commands";
 import { useExport } from "../state/export";
 import { useStore } from "../state/store";
@@ -28,7 +31,8 @@ export function Editor() {
   const { past, future, doc } = project.history;
   const job = useExport((s) => s.job);
   const missing = doc.media.filter((m) => project.missing.includes(m.path));
-  useShortcuts();
+  const { popup, detach, attach } = usePreviewWindow();
+  useShortcuts(popup?.window);
   // Menyala setelah ada perintah dari asisten selama koneksi diizinkan.
   const assistant = useAssistant((s) => s.used) && !!useStore.getState().settings?.mcpEnabled;
   const thumbnailAsked = useExport((s) => s.thumbnailAsked);
@@ -37,6 +41,12 @@ export function Editor() {
     useExport.setState({ thumbnailAsked: false });
     setPage("thumbnail");
   }, [thumbnailAsked]);
+
+  const hasPreview = page === "media" || page === "text" || page === "caption";
+  const preview = (
+    <Preview detached={!!popup} onDetach={popup ? attach : detach}
+      onThumbnail={() => { useStore.setState({ playing: false }); setPage("thumbnail"); }} />
+  );
 
   return (
     <div className="editor">
@@ -65,6 +75,8 @@ export function Editor() {
           <button onClick={() => pickRelink(missing[0])}>Hubungkan ulang</button>
         </div>
       )}
+      <div className="editor-main">
+      <div className="editor-left">
       <div className="editor-body">
         <nav aria-label="Menu utama">
           <button aria-current={page === "media"} onClick={() => setPage("media")}>
@@ -109,12 +121,15 @@ export function Editor() {
         ) : (
           <>
             {page === "caption" ? <CaptionPanel /> : page === "text" ? <TextPanel /> : <MediaPanel />}
-            <Preview onThumbnail={() => { useStore.setState({ playing: false }); setPage("thumbnail"); }} />
             {page === "caption" ? <CaptionStylePanel /> : <Inspector />}
           </>
         )}
       </div>
       {page !== "settings" && page !== "caption" && page !== "voice" && page !== "asset" && page !== "thumbnail" && <Timeline />}
+      </div>
+      {hasPreview && !popup && <PreviewColumn>{preview}</PreviewColumn>}
+      </div>
+      {popup && createPortal(preview, popup.root)}
     </div>
   );
 }

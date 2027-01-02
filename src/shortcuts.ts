@@ -17,7 +17,8 @@ export const SHORTCUTS: [string, string][] = [
   ["Pilih banyak klip", "Ctrl+klik"],
 ];
 
-export function useShortcuts() {
+/** `extra`: jendela preview yang dilepas, supaya pintasan juga jalan di sana. */
+export function useShortcuts(extra?: Window) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -56,10 +57,11 @@ export function useShortcuts() {
       if (!action) return;
       e.preventDefault();
       // Supaya Spasi tidak ikut menekan tombol yang sedang fokus.
-      if (target instanceof HTMLButtonElement) target.blur();
+      if (target.tagName === "BUTTON") target.blur();
       action();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    const windows = extra ? [window, extra] : [window];
+    windows.forEach((w) => w.addEventListener("keydown", onKey));
+    return () => windows.forEach((w) => w.removeEventListener("keydown", onKey));
+  }, [extra]);
 }

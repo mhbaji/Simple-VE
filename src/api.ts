@@ -82,4 +82,5 @@ export const api = {
   cancelExport: () => invoke<void>("cancel_export"),
   fileExists: (path: string) => invoke<boolean>("file_exists", { path }),
   revealFile: (path: string) => invoke<void>("reveal_file", { path }),
+  closePreview: () => invoke<void>("close_preview"),
 };

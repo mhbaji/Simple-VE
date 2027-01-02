@@ -9,11 +9,66 @@ mod sounds;
 mod stt;
 mod voice;
 
+use tauri::{Emitter, Manager};
+
+/// Tutup jendela preview. `window.close()` dari tampilan hanya mengosongkan isinya.
+#[tauri::command]
+fn close_preview(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("preview") {
+        let _ = window.destroy();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| Ok(paths::init(app.handle())?))
+        .setup(|app| {
+            use tauri::webview::NewWindowResponse;
+            use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+            paths::init(app.handle())?;
+            // Jendela utama dibuat di sini supaya boleh membuka satu jendela anak
+            // kosong (preview yang dilepas); alamat lain ditolak.
+            let config = app.config().app.windows[0].clone();
+            let handle = app.handle().clone();
+            WebviewWindowBuilder::from_config(app.handle(), &config)?
+                // Tanpa CalculateNativeWinOcclusion, preview yang dilepas tetap jalan walau
+                // tertutup jendela lain, dan boleh bersuara tanpa diklik dulu. Tiga yang pertama adalah bawaan Tauri.
+                .additional_browser_args(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required",
+                )
+                .on_new_window(move |url, features| {
+                    // Jendela dibuat lewat Tauri supaya bisa memuat file video dan audio lokal.
+                    if url.as_str() != "about:blank" {
+                        return NewWindowResponse::Deny;
+                    }
+                    let built = WebviewWindowBuilder::new(&handle, "preview", WebviewUrl::External(url))
+                        .window_features(features)
+                        .title("Preview - Simple VE")
+                        .build();
+                    match built {
+                        Ok(window) => NewWindowResponse::Create { window },
+                        Err(_) => NewWindowResponse::Deny,
+                    }
+                })
+                .build()?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if !matches!(event, tauri::WindowEvent::Destroyed) {
+                return;
+            }
+            let app = window.app_handle();
+            match window.label() {
+                // Menutup jendela utama berarti menutup aplikasi.
+                "main" => close_preview(app.clone()),
+                "preview" => {
+                    let _ = app.emit_to("main", "preview-ditutup", ());
+                }
+                _ => {}
+            }
+        })
         .manage(export::ExportState::default())
         .manage(stt::SttState::default())
         .manage(mcp::McpState::default())
@@ -58,6 +113,7 @@ pub fn run() {
             mcp::mcp_set,
             mcp::mcp_reply,
             mcp::mcp_bridge_path,
+            close_preview,
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan Simple VE");

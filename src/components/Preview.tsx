@@ -23,7 +23,17 @@ function AudioClip({ clip, media, level }: { clip: Clip; media: Media; level: nu
   return src ? <audio ref={ref} src={src} crossOrigin="anonymous" preload="auto" /> : null;
 }
 
-export function Preview({ onThumbnail }: { onThumbnail: () => void }) {
+interface Props {
+  onThumbnail: () => void;
+  /** Sedang berada di jendela sendiri. */
+  detached: boolean;
+  onDetach: () => void;
+}
+
+/** Jendela tempat elemen ini tampil: bisa jendela utama atau jendela preview. */
+const windowOf = (el: Element) => el.ownerDocument.defaultView as Window & typeof globalThis;
+
+export function Preview({ onThumbnail, detached, onDetach }: Props) {
   const project = useStore((s) => s.open)!;
   const settings = useStore((s) => s.settings)!;
   const levels = useStore((s) => s.levels);
@@ -55,6 +65,7 @@ export function Preview({ onThumbnail }: { onThumbnail: () => void }) {
 
   useLayoutEffect(() => {
     const el = frame.current!;
+    const { ResizeObserver } = windowOf(el);
     const observer = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }));
     observer.observe(el);
     return () => observer.disconnect();
@@ -82,6 +93,8 @@ export function Preview({ onThumbnail }: { onThumbnail: () => void }) {
 
   useEffect(() => {
     if (!playing) return;
+    // Jam jendela yang terlihat: jendela utama bisa sedang dikecilkan.
+    const win = windowOf(frame.current!);
     let frameId = 0;
     let last = performance.now();
     const tick = (now: number) => {
@@ -108,10 +121,10 @@ export function Preview({ onThumbnail }: { onThumbnail: () => void }) {
         if (next >= duration) return jump(duration);
         useStore.setState({ time: next });
       }
-      frameId = requestAnimationFrame(tick);
+      frameId = win.requestAnimationFrame(tick);
     };
-    frameId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frameId);
+    frameId = win.requestAnimationFrame(tick);
+    return () => win.cancelAnimationFrame(frameId);
   }, [playing, track, duration, seekId]);
 
   const drawBackground = () => drawCover(video.current, canvas.current, clip, media);
@@ -156,6 +169,9 @@ export function Preview({ onThumbnail }: { onThumbnail: () => void }) {
         <button aria-pressed={safe} onClick={() => setSafe(!safe)} disabled={doc.ratio !== "9:16"}
           title="Panduan area aman untuk 9:16">Area aman</button>
         <button onClick={onThumbnail} disabled={!duration}>Thumbnail</button>
+        <button onClick={onDetach} title={detached ? "Taruh kembali di jendela utama" : "Buka di jendela sendiri"}>
+          {detached ? "Kembalikan" : "Lepas"}
+        </button>
       </div>
       <div className="stage">
         <div ref={frame} className={`frame ${doc.ratio === "9:16" ? "tall" : "wide"}`}>
