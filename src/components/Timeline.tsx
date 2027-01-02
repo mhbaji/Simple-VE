@@ -6,6 +6,7 @@ import { useStore } from "../state/store";
 import { partnerOf, visualOf } from "../state/tracks";
 import type { Clip, Doc, Track } from "../types";
 import { Icon } from "./Icon";
+import { AutoCaptionButton } from "./AutoCaptionButton";
 import { RecordButton, RecordingRow } from "./RecordButton";
 import type { IconName } from "./Icon";
 
@@ -211,6 +212,7 @@ export function Timeline() {
             + {kind === "visual" ? "Gambar" : "Audio"}
           </button>
         ))}
+        <AutoCaptionButton />
         <div className="spacer" />
         <label className="zoom">
           Zoom timeline

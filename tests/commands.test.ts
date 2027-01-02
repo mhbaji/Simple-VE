@@ -7,6 +7,7 @@ import { captionClips, highlightWord } from "../src/state/captions.ts";
 import { groupWords } from "../src/transcript.ts";
 import { scriptWords } from "../src/voiceScript.ts";
 import { stillDoc } from "../src/thumbnail.ts";
+import { addHeard, newLines, pendingParts, toSource } from "../src/captionAuto.ts";
 import { formatSrt, parseSrt } from "../src/srt.ts";
 import { buildPlan, fadeLevel, frameSize, place, transition } from "../src/render.ts";
 import { DUCK_GAIN, duckEnvelope, gainAt, speechIntervals } from "../src/ducking.ts";
@@ -400,4 +401,42 @@ test("tidak ada transisi di luar ujung track", () => {
   const { doc } = twoClips();
   const clips = videoTrack(doc).clips;
   for (const index of [-1, 0, clips.length]) assert.equal(transition(doc, clips, index), null);
+});
+
+test("auto caption hanya mendengarkan audio yang belum pernah", () => {
+  let doc = twoClips().doc; // a: 0-4, b: 4-10
+  const ranges = (d: Doc, heard = {}) => pendingParts(d, heard).map((p) => [p.mediaId, p.from, p.to, p.start]);
+  const parts = pendingParts(doc, {});
+  assert.deepEqual(ranges(doc), [["a", 0, 4, 0], ["b", 0, 6, 4]]);
+  const heard = addHeard({}, parts);
+  // memotong, menggeser, menduplikat, dan mempercepat tidak menambah pekerjaan
+  let edited = applyCommand(doc, { type: "split", time: 2, targets: [{ clipId: "1", newId: "x" }] });
+  edited = applyCommand(edited, { type: "moveClip", clipId: "2", toIndex: 0 });
+  edited = applyCommand(edited, { type: "duplicate", targets: [{ clipId: "x", newId: "y" }] });
+  assert.deepEqual(ranges(applyCommand(edited, { type: "setSpeed", clipIds: ["2"], speed: 2 }), heard), []);
+  // audio baru: hanya bagiannya
+  let more = applyCommand(doc, { type: "addMedia", media: [media("c", 3)] });
+  more = applyCommand(more, { type: "addClip", clipId: "3", mediaId: "c" });
+  assert.deepEqual(ranges(more, heard), [["c", 0, 3, 10]]);
+  // musik dan klip bisu dilewati
+  const muted = applyCommand(more, { type: "updateClips", clipIds: ["3"], patch: { muted: true } });
+  assert.deepEqual(ranges(muted, heard), []);
+  // ujung klip yang dipanjangkan: hanya tambahannya
+  const short = addHeard({}, pendingParts(applyCommand(doc, { type: "trim", clipId: "2", edge: "end", time: 7 }), {}));
+  assert.deepEqual(ranges(doc, short), [["b", 3, 6, 7]]);
+});
+
+test("hasil dengar ditempatkan menurut susunan terbaru, tanpa menimpa caption", () => {
+  const doc = twoClips().doc;
+  const words = toSource([{ text: "satu", start: 0.5, end: 1 }, { text: "dua.", start: 1, end: 1.5 }, { text: "tiga", start: 5, end: 5.5 }],
+    pendingParts(doc, {}));
+  assert.deepEqual(words.map((w) => [w.mediaId, w.start]), [["a", 0.5], ["a", 1], ["b", 1]]);
+  // klip ditukar selagi didengarkan
+  const moved = applyCommand(doc, { type: "moveClip", clipId: "2", toIndex: 0 });
+  assert.deepEqual(newLines(moved, words).map((l) => [l.text, l.start]), [["tiga", 1], ["satu dua.", 6.5]]);
+  // baris yang sudah punya caption (sudah diperbaiki) tidak dibuat lagi
+  const fixed = applyCommand(doc, { type: "addCaptions", items: [{ id: "c", start: 0.4, end: 1.7, text: "Satu, dua." }], replace: false });
+  assert.deepEqual(newLines(fixed, words).map((l) => l.text), ["tiga"]);
+  // audio yang sudah dibuang dilewati
+  assert.deepEqual(newLines(applyCommand(doc, { type: "remove", clipIds: ["1"] }), words).map((l) => l.text), ["tiga"]);
 });

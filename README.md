@@ -82,6 +82,15 @@ Baris hanya dua jenis: **gambar** dan **audio**, jumlahnya bebas (tombol **+ Gam
 
 Project dari versi lama dipindahkan otomatis saat dibuka. Sebelum ditimpa, file lamanya disimpan sebagai `project.v1.bak.json` di folder project.
 
+## Auto caption
+
+Tombol **Auto caption** di atas timeline bawaannya mati, dan diingat per project.
+
+- Saat menyala, audio yang aktif dibuatkan caption. Audio yang ditambahkan kemudian menyusul sendiri.
+- Memotong atau menggeser klip tidak membuat ulang, jadi ejaan yang sudah diperbaiki tetap.
+- Saat dimatikan, caption yang ada tetap tampil.
+- Untuk membuat ulang semuanya, pakai tombol di menu Caption.
+
 ## Pengembangan
 
 ```

@@ -67,7 +67,7 @@ Dikerjakan setelah timeline, karena arti "audio yang aktif" bergantung pada susu
 | 12. Pengaman (selesai 2 Januari 2027) | Skrip uji tampilan otomatis: buka, putar sampai habis, semua menu, ekspor | Skrip gagal kalau layar error muncul, dan lolos di versi sekarang |
 | 13. Preview (selesai 2 Januari 2027) | Kolom kanan, batas bisa digeser, jendela terlepas | Preview setinggi jendela, dan tetap sinkron saat dilepas |
 | 14. Timeline (selesai 2 Januari 2027) | Dua jenis baris, banyak baris, suara terpisah otomatis | Project lama terbuka benar, dan hasil ekspornya sama seperti sebelumnya |
-| 15. Auto caption | Tombol nyala/mati di halaman edit | Nyala membuat caption, dan perbaikan ejaan tidak hilang setelah mengedit |
+| 15. Auto caption (selesai 2 Januari 2027) | Tombol nyala/mati di halaman edit | Nyala membuat caption, dan perbaikan ejaan tidak hilang setelah mengedit |
 
 ## Keputusan
 

@@ -174,6 +174,10 @@ export interface Project {
   updatedAt: number;
   doc: Doc;
   cache: Record<string, Cache>;
+  /** Tombol auto caption di halaman edit; bawaannya mati. */
+  autoCaption?: boolean;
+  /** Bagian audio yang sudah didengarkan (lihat captionAuto.ts). */
+  heard?: Record<string, [number, number][]>;
 }
 
 export interface Settings {

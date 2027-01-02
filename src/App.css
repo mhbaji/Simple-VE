@@ -253,7 +253,7 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .profile[aria-pressed="true"] { border-color: var(--accent); }
 .inspector .spacer { flex: 1; }
 .inspector progress { display: block; width: 100%; }
-.record { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
+.record, .auto-caption { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
 .record.on { border-color: #e5636b; }
 .record .dot { width: 10px; height: 10px; background: #e5636b; border-radius: 2px; }
 .row.recording .track-label { color: #e5636b; }

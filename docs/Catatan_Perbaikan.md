@@ -12,7 +12,7 @@ Urutan pengerjaan yang diusulkan ada di [Analisis_Pengembangan.md](Analisis_Peng
 
 ### 3. Tombol auto caption di halaman edit (dicatat 2 Januari 2027)
 
-Permintaan pemilik: auto caption muncul di halaman edit utama berbentuk shortcut. Bawaannya mati; kalau ada audio yang diaktifkan, berubah jadi menyala.
+**Selesai dikerjakan (tahap 15).** Permintaan pemilik: auto caption muncul di halaman edit utama berbentuk shortcut. Bawaannya mati; kalau ada audio yang diaktifkan, berubah jadi menyala.
 
 Diputuskan pemilik: tombol nyala/mati di halaman edit. Saat dinyalakan, caption dibuat dari audio yang aktif. Mengedit klip tidak membuatnya ulang. Saat dimatikan, caption **tetap ada dan tetap tampil**.
 

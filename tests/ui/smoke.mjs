@@ -159,6 +159,13 @@ function steps(videos) {
       await playToEnd(); await click("Undo"); await click("Undo"); await click("Undo"); await click("Undo");
       await click("Hapus baris Audio " + rows("audio").length).catch(() => {});`],
     ["rasio, grid, dan area aman", `for (const name of ["16:9", "9:16", "Grid", "Area aman", "Grid", "Area aman"]) await click(name);`],
+    // Dimatikan lagi sebelum jeda habis, jadi model tidak dijalankan di sini.
+    ["tombol auto caption: bawaan mati, bisa dinyalakan dan dimatikan", `
+      if (button("Auto caption mati")?.getAttribute("aria-pressed") !== "false") throw new Error("bawaannya harus mati");
+      const count = doc().tracks.flatMap((t) => t.clips).filter((c) => c.caption !== undefined).length;
+      await click("Auto caption mati"); await click("Auto caption nyala");
+      if (S().open.autoCaption) throw new Error("tidak mati");
+      if (doc().tracks.flatMap((t) => t.clips).filter((c) => c.caption !== undefined).length !== count) throw new Error("caption berubah");`],
     ["undo dan redo", `await click("Undo"); await click("Undo"); await click("Redo"); await click("Redo");`],
     ["semua menu saat berisi", menus],
     ["preview dilepas ke jendela sendiri, lalu dikembalikan", `window.previewWindow = null; await click("Lepas");

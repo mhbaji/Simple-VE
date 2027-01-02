@@ -5,6 +5,8 @@ import type { Levels } from "../ducking";
 import type { Cache, Clip, Media, Project, Ratio, Settings, TextStyle, TrackKind } from "../types";
 import { docDuration, emptyDoc, newHistory, normalizeDoc, redo, run, undo, videoTrack } from "./commands";
 import type { Command, History } from "./commands";
+import type { Heard } from "../captionAuto";
+import { captionClips } from "./captions";
 import { partnerOf } from "./tracks";
 
 interface Open {
@@ -12,6 +14,8 @@ interface Open {
   name: string;
   history: History;
   cache: Record<string, Cache>;
+  autoCaption: boolean;
+  heard: Heard;
   /** Path file asli yang tidak ditemukan. */
   missing: string[];
 }
@@ -52,6 +56,9 @@ interface State {
   /** `group` sama berturut-turut digabung jadi satu langkah undo (geseran slider). */
   dispatch: (cmd: Command, group?: string) => void;
   endGroup: () => void;
+  /** Keadaan auto caption; di luar undo, supaya caption yang di-undo tidak langsung dibuat lagi. */
+  setAuto: (patch: Partial<Pick<Open, "autoCaption" | "heard">>) => void;
+  toggleAutoCaption: () => void;
   togglePlay: () => void;
   splitAtPlayhead: () => void;
   removeSelected: () => void;
@@ -90,6 +97,8 @@ export const useStore = create<State>((set, get) => {
     updatedAt: Date.now(),
     doc: open.history.doc,
     cache: open.cache,
+    autoCaption: open.autoCaption,
+    heard: open.heard,
   });
 
   const scheduleSave = () => {
@@ -169,7 +178,10 @@ export const useStore = create<State>((set, get) => {
     const missing = media.filter((m) => unavailable.has(m.path)).map((m) => m.path);
     lastGroup = null;
     set({
-      open: { dir, name: project.name, history: newHistory(project.doc), cache, missing },
+      open: {
+        dir, name: project.name, history: newHistory(project.doc), cache, missing,
+        autoCaption: !!project.autoCaption, heard: project.heard ?? {},
+      },
       save: "tersimpan",
       error: null,
       time: 0,
@@ -244,6 +256,20 @@ export const useStore = create<State>((set, get) => {
     },
     endGroup: () => {
       lastGroup = null;
+    },
+    setAuto: (patch) => {
+      const { open } = get();
+      if (!open) return;
+      set({ open: { ...open, ...patch } });
+      scheduleSave();
+    },
+    toggleAutoCaption: () => {
+      const { open } = get();
+      if (!open) return;
+      const on = !open.autoCaption;
+      // Dinyalakan saat belum ada caption sama sekali: dengarkan lagi dari awal.
+      const fresh = on && !captionClips(open.history.doc).length;
+      get().setAuto({ autoCaption: on, ...(fresh && { heard: {} }) });
     },
     undo: () => {
       lastGroup = null;

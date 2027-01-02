@@ -13,6 +13,7 @@ import { Timeline } from "../components/Timeline";
 import { Inspector } from "../components/Inspector";
 import { pickRelink } from "../relink";
 import { useShortcuts } from "../shortcuts";
+import { useAutoCaptionWatcher } from "../state/autoCaption";
 import { usePreviewWindow } from "../previewWindow";
 import { PreviewColumn } from "../components/PreviewColumn";
 import { docDuration } from "../state/commands";
@@ -33,6 +34,7 @@ export function Editor() {
   const missing = doc.media.filter((m) => project.missing.includes(m.path));
   const { popup, detach, attach } = usePreviewWindow();
   useShortcuts(popup?.window);
+  useAutoCaptionWatcher();
   // Menyala setelah ada perintah dari asisten selama koneksi diizinkan.
   const assistant = useAssistant((s) => s.used) && !!useStore.getState().settings?.mcpEnabled;
   const thumbnailAsked = useExport((s) => s.thumbnailAsked);
