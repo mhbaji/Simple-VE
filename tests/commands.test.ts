@@ -463,3 +463,19 @@ test("caption mengikuti audionya di baris mana pun", () => {
   const music = applyCommand(doc, { type: "updateClips", clipIds: ["vo"], patch: { role: "music" } });
   assert.deepEqual(at(applyCommand(music, { type: "moveLayer", clipId: "vo", start: 6 })), at(doc));
 });
+
+test("penempatan otomatis memisahkan caption dari gambar lain", () => {
+  const caption = (d: Doc) => d.tracks.filter((t) => t.clips.some((c) => c.caption !== undefined));
+  const mixed = (d: Doc) => caption(d).some((t) => t.clips.some((c) => c.caption === undefined));
+  const captions = { type: "addCaptions" as const, items: cues([[1, 2, "satu"], [5, 6, "dua"]]), replace: true };
+  // caption dulu, baru B-roll
+  let doc = applyCommand(twoClips().doc, captions);
+  doc = applyCommand(doc, { type: "addLayer", clipId: "br", mediaId: "a", time: 1 });
+  doc = applyCommand(doc, { type: "addText", clipId: "t", time: 8, y: 0, text: { content: "x", font: "Arial", size: 40, color: "#fff", bold: true, shadow: true, background: false, backgroundColor: "#000" } });
+  assert.equal(mixed(doc), false);
+  // B-roll dulu, baru caption, di waktu yang tidak bertabrakan
+  let other = applyCommand(twoClips().doc, { type: "addLayer", clipId: "br", mediaId: "a", time: 20 });
+  other = applyCommand(other, captions);
+  assert.equal(mixed(other), false);
+  assert.equal(caption(other).length, 1);
+});

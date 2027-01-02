@@ -14,10 +14,15 @@ export const newTrack = (id: string, kind: TrackKind): Track => ({
 const overlaps = (t: Track, from: number, to: number) =>
   t.clips.some((c) => c.caption === undefined && c.start < to - 1e-6 && c.start + c.duration > from + 1e-6);
 
-/** Baris bebas untuk rentang waktu ini; dibuat baru jika tidak ada yang kosong. */
-export function freeTrack(tracks: Track[], kind: TrackKind, from: number, to: number, newId: string) {
+/**
+ * Baris bebas untuk rentang waktu ini; dibuat baru jika tidak ada yang kosong.
+ * Penempatan otomatis memisahkan caption dari gambar lain, supaya menyembunyikan
+ * baris caption tidak ikut menyembunyikan B-roll atau aset.
+ */
+export function freeTrack(tracks: Track[], kind: TrackKind, from: number, to: number, newId: string, captions = false) {
   const rows = tracks.filter((t) => t.kind === kind && !t.main);
-  const free = (t: Track) => !t.locked && !overlaps(t, from, to);
+  const free = (t: Track) => !t.locked && !overlaps(t, from, to) &&
+    t.clips.every((c) => (c.caption !== undefined) === captions);
   let found: Track | undefined;
   if (kind === "audio") found = rows.find(free);
   else {

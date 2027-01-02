@@ -201,7 +201,7 @@ function place(doc: Doc, kind: TrackKind, clips: Clip[], prefer?: (t: Track) => 
   const preferred = prefer && doc.tracks.find((t) => t.kind === kind && !t.main && !t.locked && prefer(t));
   const { tracks, trackId } = preferred
     ? { tracks: doc.tracks, trackId: preferred.id }
-    : freeTrack(doc.tracks, kind, start, end, `baris-${clips[0].id}`);
+    : freeTrack(doc.tracks, kind, start, end, `baris-${clips[0].id}`, clips[0].caption !== undefined);
   return { ...doc, tracks: tracks.map((t) => (t.id === trackId ? { ...t, clips: [...t.clips, ...clips] } : t)) };
 }
 

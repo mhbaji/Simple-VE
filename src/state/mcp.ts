@@ -293,7 +293,8 @@ const TOOLS: Record<string, (args: any) => Promise<unknown>> = {
     const info = TEMPLATES[id];
     if (!info) throw new Error("Template tidak dikenal.");
     const params: AssetProps = { ...info.defaults, ratio: doc().ratio };
-    Object.assign(params, text !== undefined && { text }, subtext !== undefined && { subtext }, color && { color }, duration && { duration });
+    // Teks contoh di baris kedua tidak ikut kalau teks utamanya diisi.
+    Object.assign(params, text !== undefined && { text, subtext: "" }, subtext !== undefined && { subtext }, color && { color }, duration && { duration });
     const asset = await api.renderAsset({
       libraryDir: settings().libraryDir, id: null, name: params.text || info.label, template: id, params, alpha: info.alpha,
     });
