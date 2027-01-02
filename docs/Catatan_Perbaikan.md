@@ -14,7 +14,7 @@ Urutan pengerjaan yang diusulkan ada di [Analisis_Pengembangan.md](Analisis_Peng
 
 Permintaan pemilik: auto caption muncul di halaman edit utama berbentuk shortcut. Bawaannya mati; kalau ada audio yang diaktifkan, berubah jadi menyala.
 
-Pemahaman sementara, perlu dipastikan: tombol nyala/mati di halaman edit. Selama menyala, caption dibuat otomatis dari audio yang aktif.
+Diputuskan pemilik: tombol nyala/mati di halaman edit. Saat dinyalakan, caption dibuat dari audio yang aktif. Mengedit klip tidak membuatnya ulang. Saat dimatikan, caption **tetap ada dan tetap tampil**.
 
 ### 1. Gambar dan suara terpisah otomatis di timeline (dicatat 2 Januari 2027)
 
