@@ -87,6 +87,7 @@ Project dari versi lama dipindahkan otomatis saat dibuka. Sebelum ditimpa, file 
 Tombol **Auto caption** di atas timeline bawaannya mati, dan diingat per project.
 
 - Saat menyala, audio yang aktif dibuatkan caption. Audio yang ditambahkan kemudian menyusul sendiri.
+- Caption mengikuti audionya di baris mana pun: ikut digeser, dipotong, dipercepat, dan terhapus.
 - Memotong atau menggeser klip tidak membuat ulang, jadi ejaan yang sudah diperbaiki tetap.
 - Saat dimatikan, caption yang ada tetap tampil.
 - Untuk membuat ulang semuanya, pakai tombol di menu Caption.

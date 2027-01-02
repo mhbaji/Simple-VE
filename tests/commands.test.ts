@@ -440,3 +440,26 @@ test("hasil dengar ditempatkan menurut susunan terbaru, tanpa menimpa caption", 
   // audio yang sudah dibuang dilewati
   assert.deepEqual(newLines(applyCommand(doc, { type: "remove", clipIds: ["1"] }), words).map((l) => l.text), ["tiga"]);
 });
+
+test("caption mengikuti audionya di baris mana pun", () => {
+  let doc = applyCommand(twoClips().doc, { type: "addMedia", media: [media("v", 3, "audio")] });
+  // voice over di atas video yang suaranya lebih pelan
+  doc = applyCommand(doc, { type: "updateClips", clipIds: ["1-suara"], patch: { volume: 0.3 } });
+  doc = applyCommand(doc, { type: "placeVoice", time: 1, captions: [], items: [{ clipId: "vo", part: "p", mediaId: "v" }] });
+  doc = applyCommand(doc, { type: "addCaptions", items: cues([[1.5, 2.5, "dari voice over"], [6, 7, "dari video b"]]), replace: true });
+  const at = (d: Doc) => captionClips(d).map((c) => [+c.start.toFixed(2), c.caption]);
+  const voice = applyCommand(doc, { type: "moveLayer", clipId: "vo", start: 6 });
+  assert.deepEqual(at(voice), [[6, "dari video b"], [6.5, "dari voice over"]]);
+  // dipercepat, dipotong, dan dihapus
+  assert.deepEqual(at(applyCommand(doc, { type: "setSpeed", clipIds: ["vo"], speed: 2 }))[0], [1.25, "dari voice over"]);
+  assert.deepEqual(at(applyCommand(doc, { type: "remove", clipIds: ["vo"] })), [[6, "dari video b"]]);
+  // menggeser voice over tidak menarik caption video; menghapus video tidak menarik voice over
+  assert.deepEqual(at(applyCommand(doc, { type: "remove", clipIds: ["1"] })), [[1.5, "dari voice over"], [2, "dari video b"]]);
+  // suara yang sudah dilepas dari gambarnya
+  let free = applyCommand(doc, { type: "unlink", clipIds: ["2"] });
+  free = applyCommand(free, { type: "moveLayer", clipId: "2-suara", start: 20 });
+  assert.deepEqual(at(free).at(-1), [22, "dari video b"]);
+  // musik tidak diikuti
+  const music = applyCommand(doc, { type: "updateClips", clipIds: ["vo"], patch: { role: "music" } });
+  assert.deepEqual(at(applyCommand(music, { type: "moveLayer", clipId: "vo", start: 6 })), at(doc));
+});

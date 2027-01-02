@@ -1,4 +1,4 @@
-// Urusan caption yang murni data: urutan, caption aktif, dan ikut potongan video.
+// Urusan caption yang murni data: urutan, caption aktif, dan mengikuti audionya.
 import type { CaptionStyle, Clip, Doc, TextStyle, Word } from "../types";
 
 export const defaultCaptionStyle = (): CaptionStyle => ({
@@ -55,7 +55,7 @@ export function highlightWord(clip: Clip, offset: number): number {
   return index < 0 ? text.length - 1 : index;
 }
 
-/** Rentang waktu caption di susunan video baru; null jika rekamannya sudah dibuang. */
+/** Rentang waktu caption di susunan klip yang baru; null jika rekamannya sudah dibuang. */
 function moved(
   caption: { start: number; duration: number },
   before: Clip[],
@@ -114,20 +114,63 @@ function moved(
   return best && best[1] - best[0] >= min ? best : null;
 }
 
-/** Hitung ulang waktu caption setelah klip video dipotong, digeser, atau diubah. */
-export function followVideo(previous: Doc, next: Doc): Doc {
-  const video = (d: Doc) => d.tracks.find((t) => t.main)!.clips;
-  const before = video(previous);
-  const after = video(next);
-  const timing = (clips: Clip[]) => JSON.stringify(clips.map((c) => [c.id, c.mediaId, c.start, c.in, c.duration, c.speed]));
-  if (before === after || !before.length || timing(before) === timing(after)) return next;
+/** Klip suara bicara (musik dan efek tidak diikuti) per baris audio. */
+const speechRows = (doc: Doc) =>
+  doc.tracks
+    .filter((t) => t.kind === "audio")
+    .map((t) => ({ muted: t.muted, clips: t.clips.filter((c) => !c.role) }));
 
+const mainClips = (doc: Doc) => doc.tracks.find((t) => t.main)!.clips;
+
+/**
+ * Klip yang diikuti caption ini: voice over bagian naskahnya, atau suara yang paling
+ * banyak terdengar selama caption tampil. Tanpa suara sama sekali, ikut gambar utama.
+ */
+function anchor(doc: Doc, rows: ReturnType<typeof speechRows>, caption: Clip): { clips: Clip[]; audio: boolean } {
+  if (caption.part) {
+    const voice = rows.flatMap((r) => r.clips).filter((c) => c.part === caption.part);
+    if (voice.length) return { clips: voice, audio: true };
+  }
+  const end = caption.start + caption.duration;
+  const overlap = (c: Clip) => Math.max(0, Math.min(end, c.start + c.duration) - Math.max(caption.start, c.start));
+  let best: Clip[] | undefined;
+  let top: [number, number] = [0, 0];
+  for (const row of rows) {
+    // yang terdengar didahulukan; yang dibisukan tetap diikuti jika hanya itu
+    const heard = row.muted ? 0 : row.clips.reduce((sum, c) => sum + (c.muted ? 0 : overlap(c) * c.volume), 0);
+    const covered = row.clips.reduce((sum, c) => sum + overlap(c), 0);
+    if (covered > 1e-6 && (heard > top[0] + 1e-6 || (heard >= top[0] - 1e-6 && covered > top[1] + 1e-6))) {
+      best = row.clips;
+      top = [heard, covered];
+    }
+  }
+  return best ? { clips: best, audio: true } : { clips: mainClips(doc), audio: false };
+}
+
+/** Hitung ulang waktu caption setelah audionya dipotong, digeser, diubah, atau dihapus. */
+export function followAudio(previous: Doc, next: Doc): Doc {
+  const oldRows = speechRows(previous);
+  // Tujuan pencarian termasuk musik: mengubah suara jadi musik tidak menghapus captionnya.
+  const newAudio = next.tracks.filter((t) => t.kind === "audio").flatMap((t) => t.clips);
+  const timing = (clips: Clip[]) =>
+    JSON.stringify(clips.map((c) => [c.id, c.mediaId, c.start, c.in, c.duration, c.speed]).sort());
+  if (
+    timing(previous.tracks.filter((t) => t.kind === "audio").flatMap((t) => t.clips)) === timing(newAudio) &&
+    timing(mainClips(previous)) === timing(mainClips(next))
+  ) return next;
+
+  // Hanya caption yang waktunya belum diatur oleh perintah ini sendiri.
+  const known = new Map(captionClips(previous).map((c) => [c.id, c]));
   let changed = false;
   const tracks = next.tracks.map((track) => {
     if (track.kind !== "visual" || track.locked || !track.clips.some((c) => c.caption !== undefined)) return track;
     const clips = track.clips.flatMap((caption) => {
-      // Caption dari naskah mengikuti voice over, bukan potongan video.
-      if (caption.caption === undefined || caption.part) return [caption];
+      const old = known.get(caption.id);
+      if (caption.caption === undefined || !old || old.start !== caption.start || old.duration !== caption.duration) {
+        return [caption];
+      }
+      const { clips: before, audio } = anchor(previous, oldRows, caption);
+      const after = audio ? newAudio : mainClips(next);
       const range = moved(caption, before, after);
       if (!range) return [];
       const [start, end] = range;

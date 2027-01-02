@@ -2,7 +2,7 @@
 // asisten AI (tahap 10) memakai jalur yang sama.
 import type { CaptionStyle, Clip, ClipProps, Doc, Media, Ratio, TextStyle, Track, TrackKind, VoicePart, Word } from "../types";
 import type { Cue } from "../srt";
-import { captionClips, defaultCaptionStyle, followVideo, joinWords, shiftWords, splitWords } from "./captions.ts";
+import { captionClips, defaultCaptionStyle, followAudio, joinWords, shiftWords, splitWords } from "./captions.ts";
 import { followLinks, freeTrack, isLegacy, migrateTracks, newTrack, partnerOf, visualOf } from "./tracks.ts";
 
 export type Command =
@@ -187,7 +187,7 @@ function insertAt(track: Track, clips: Clip[], added: Clip[], time: number): Cli
 /** Mengembalikan dokumen yang sama jika perintah tidak mengubah apa pun. */
 export function applyCommand(doc: Doc, cmd: Command): Doc {
   const next = apply(doc, cmd);
-  return next === doc ? doc : followVideo(doc, followLinks(next));
+  return next === doc ? doc : followAudio(doc, followLinks(next));
 }
 
 /** Perintah pada suara berpasangan dijalankan pada gambarnya; suaranya lalu mengikuti. */
