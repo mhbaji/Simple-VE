@@ -1,6 +1,6 @@
 import type { PointerEvent } from "react";
-import { frameSize } from "../render";
-import { activeCaption, captionClips, highlightWord } from "../state/captions";
+import { frameSize, shownCaptions } from "../render";
+import { activeCaption, highlightWord } from "../state/captions";
 import { docDuration } from "../state/commands";
 import { useStore } from "../state/store";
 import { captionImage, textPlacement } from "../textImage";
@@ -11,10 +11,10 @@ export function CaptionOverlay({ size }: { size: { width: number; height: number
   const time = useStore((s) => s.time);
   const selected = useStore((s) => s.selected);
   const { dispatch, endGroup } = useStore.getState();
-  const track = doc.tracks.find((t) => t.kind === "caption")!;
   const duration = docDuration(doc);
-  const clip = activeCaption(captionClips(doc), Math.min(time, duration - 0.001));
-  if (!size.width || track.hidden || !clip?.caption?.trim()) return null;
+  const clip = activeCaption(shownCaptions(doc), Math.min(time, duration - 0.001));
+  if (!size.width || !clip?.caption?.trim()) return null;
+  const locked = doc.tracks.some((t) => t.locked && t.clips.includes(clip));
 
   const full = frameSize(doc.ratio, 1080);
   const scale = size.width / full.width;
@@ -25,7 +25,7 @@ export function CaptionOverlay({ size }: { size: { width: number; height: number
   // Geser tegak; berlaku untuk semua caption.
   const drag = (e: PointerEvent) => {
     useStore.setState({ selected: [clip.id], playing: false });
-    if (track.locked) return;
+    if (locked) return;
     const from = e.clientY;
     const onMove = (ev: globalThis.PointerEvent) => {
       if (Math.abs(ev.clientY - from) < 3) return;

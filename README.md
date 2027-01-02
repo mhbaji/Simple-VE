@@ -71,6 +71,17 @@ npm run installer
 
 Hasilnya di `src-tauri\target\release\bundle\nsis\`.
 
+## Timeline
+
+Baris hanya dua jenis: **gambar** dan **audio**, jumlahnya bebas (tombol **+ Gambar** dan **+ Audio**).
+
+- Baris **Utama** selalu merapat. Baris lain bebas, dan klip bisa diseret antar baris sejenis.
+- Baris gambar yang di atas menutupi yang di bawah. Caption selalu paling atas.
+- Video masuk sebagai pasangan gambar dan suara yang dipotong, digeser, dan dihapus bersama. Tombol **Lepas pasangan** memisahkannya.
+- Latar blur dan cross dissolve hanya ada di baris Utama.
+
+Project dari versi lama dipindahkan otomatis saat dibuka. Sebelum ditimpa, file lamanya disimpan sebagai `project.v1.bak.json` di folder project.
+
 ## Pengembangan
 
 ```

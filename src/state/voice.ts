@@ -87,7 +87,7 @@ export const useVoice = create<State>((set, get) => {
       }),
 
     place: async () => {
-      const { open, time, addFile, dispatch, fail } = useStore.getState();
+      const { open, time, addFile, dispatch } = useStore.getState();
       const ready = open!.history.doc.voice.filter((p) => p.audio);
       const items: { clipId: string; part: string; mediaId: string }[] = [];
       for (const part of ready) {
@@ -95,7 +95,6 @@ export const useVoice = create<State>((set, get) => {
         if (!media) return;
         items.push({ clipId: uid(), part: part.id, mediaId: media.id });
       }
-      if (open!.history.doc.tracks.find((t) => t.kind === "voiceover")!.locked) return fail("Track voice over terkunci.");
       const captions = get().captions
         ? ready.flatMap((p) => scriptCaptions(p.audio!).map((line) => ({ ...line, id: uid(), part: p.id })))
         : [];

@@ -5,6 +5,7 @@ import { timecode } from "../format";
 import { clipToEnd, fadeLevel, transition } from "../render";
 import { docDuration, videoTrack } from "../state/commands";
 import { cacheKey, useStore } from "../state/store";
+import { partnerOf } from "../state/tracks";
 import type { Clip, Media } from "../types";
 import { CaptionOverlay } from "./CaptionOverlay";
 import { Layers } from "./Layers";
@@ -129,10 +130,19 @@ export function Preview({ onThumbnail, detached, onDetach }: Props) {
 
   const drawBackground = () => drawCover(video.current, canvas.current, clip, media);
 
+  // Suara pasangan yang masih dari file yang sama dikeluarkan oleh videonya sendiri,
+  // supaya bibir dan suara tetap pas.
+  const partner = clip && partnerOf(doc, clip.id);
+  const joined = partner && partner.mediaId === clip!.mediaId ? partner : undefined;
+  const sound = joined ?? clip;
+  const soundMuted = !!joined && doc.tracks.some((t) => t.muted && t.clips.includes(joined));
+
   useEffect(() => {
     drawBackground();
     const el = video.current;
-    if (el && clip) setGain(el, track.muted || clip.muted || clip.freeze ? 0 : clip.volume * fadeLevel(clip, offset));
+    if (el && clip && sound) {
+      setGain(el, track.muted || soundMuted || sound.muted || clip.freeze ? 0 : sound.volume * fadeLevel(sound, offset));
+    }
   });
 
   // Cross dissolve: klip ini muncul di atas lanjutan klip sebelumnya.
@@ -151,11 +161,13 @@ export function Preview({ onThumbnail, detached, onDetach }: Props) {
 
   const n = settings.gridSize;
   const envelope = useMemo(() => duckEnvelope(speechIntervals(doc, levels)), [doc, levels]);
-  // Suara overlay dikeluarkan oleh elemen videonya sendiri di <Layers>.
+  // Suara klip di baris gambar dikeluarkan oleh elemen videonya sendiri di <Layers>.
   const audible = doc.tracks
-    .filter((t) => t.kind !== "video" && t.kind !== "overlay" && !t.muted)
-    .flatMap((t) => t.clips.map((c) => ({ music: t.kind === "music", clip: t.kind === "music" ? clipToEnd(c, duration) : c })))
-    .filter(({ clip }) => time >= clip.start && time < end(clip));
+    .filter((t) => t.kind === "audio" && !t.muted)
+    .flatMap((t) => t.clips)
+    .filter((c) => c.id !== joined?.id)
+    .map((c) => (c.role === "music" ? clipToEnd(c, duration) : c))
+    .filter((c) => time >= c.start && time < end(c));
 
   return (
     <main className="preview">
@@ -212,9 +224,9 @@ export function Preview({ onThumbnail, detached, onDetach }: Props) {
         </button>
         <span className="time">{timecode(time)} / {timecode(duration)}</span>
       </div>
-      {audible.map(({ music, clip }) => {
+      {audible.map((clip) => {
         const source = doc.media.find((m) => m.id === clip.mediaId);
-        const level = music && clip.duck ? gainAt(envelope, time) : 1;
+        const level = clip.role === "music" && clip.duck ? gainAt(envelope, time) : 1;
         return source && <AudioClip key={clip.id} clip={clip} media={source} level={level} />;
       })}
     </main>

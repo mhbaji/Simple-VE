@@ -206,12 +206,25 @@ export const clipToEnd = (clip: Clip, end: number): Clip => ({
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
+/** Caption di baris yang tidak disembunyikan, terurut waktu. */
+export const shownCaptions = (doc: Doc): Clip[] => {
+  const hidden = new Set(doc.tracks.filter((t) => t.hidden).flatMap((t) => t.clips.map((c) => c.id)));
+  return captionClips(doc).filter((c) => !hidden.has(c.id));
+};
+
 /** Urutan tumpuk: gambar dan B-roll, lalu kotak blur, teks selalu di atas. */
 export const layerOrder = (clips: Clip[]): Clip[] => [
   ...clips.filter((c) => !c.text && !c.blurBox),
   ...clips.filter((c) => c.blurBox),
   ...clips.filter((c) => c.text),
 ];
+
+/** Isi baris gambar di atas baris utama, dari yang paling bawah; caption digambar terpisah. */
+export const overlayClips = (doc: Doc): Clip[] =>
+  doc.tracks
+    .filter((t) => t.kind === "visual" && !t.main && !t.hidden)
+    .reverse()
+    .flatMap((t) => layerOrder(t.clips.filter((c) => c.caption === undefined)));
 
 export function buildPlan(
   doc: Doc,
@@ -223,7 +236,7 @@ export function buildPlan(
   // Batas tiap klip dibulatkan dari posisi kumulatif supaya selisih tidak menumpuk.
   const at = (seconds: number) => Math.round(seconds * fps);
   const media = (id: string) => doc.media.find((m) => m.id === id)!;
-  const video = doc.tracks.find((t) => t.kind === "video")!;
+  const video = doc.tracks.find((t) => t.main)!;
 
   const piece = (clip: Clip, silent: boolean): Piece => {
     const source = media(clip.mediaId);
@@ -281,22 +294,20 @@ export function buildPlan(
   });
 
   const end = docDuration(doc);
+  // Suara dari semua baris. Baris utama sudah ikut di potongan videonya.
   const audio: AudioPiece[] = doc.tracks
-    .filter((t) => t.kind !== "video" && !t.muted)
-    .flatMap((t) => t.clips.map((c) => ({ kind: t.kind, clip: t.kind === "music" ? clipToEnd(c, end) : c })))
-    .filter(({ clip }) => !clip.text && !clip.blurBox && clip.caption === undefined && clip.duration > 0)
-    .map(({ kind, clip }) => ({
+    .filter((t) => !t.main && !t.muted)
+    .flatMap((t) => t.clips.map((c) => (c.role === "music" ? clipToEnd(c, end) : c)))
+    .filter((clip) => !clip.text && !clip.blurBox && clip.caption === undefined && clip.duration > 0)
+    .map((clip) => ({
       ...piece(clip, false),
       delay: Math.round(clip.start * SAMPLE_RATE),
       samples: Math.round(clip.duration * SAMPLE_RATE),
-      duck: kind === "music" && clip.duck,
+      duck: clip.role === "music" && clip.duck,
     }))
     .filter((p) => p.hasAudio && p.volume > 0);
 
-  const overlay = doc.tracks.find((t) => t.kind === "overlay")!;
-  const layers: Layer[] = overlay.hidden
-    ? []
-    : layerOrder(overlay.clips).flatMap((clip): Layer[] => {
+  const layers: Layer[] = overlayClips(doc).flatMap((clip): Layer[] => {
         const start = at(clip.start);
         const frames = at(clip.start + clip.duration) - start;
         if (frames <= 0) return [];
@@ -354,17 +365,17 @@ export function buildPlan(
           x: Math.round(p.left),
           y: Math.round(p.top),
         }];
-      });
+  });
 
   const videoFrames = segments.reduce((sum, s) => sum + s.frames, 0);
   const total = Math.max(videoFrames, at(end));
   if (total > videoFrames) segments.push({ frames: total - videoFrames, blank: true });
 
-  const captionTrack = doc.tracks.find((t) => t.kind === "caption")!;
+  const shown = shownCaptions(doc);
   let captions: Captions = { images: [], top: 0, sequence: [] };
-  if (extra.captions && doc.captionStyle.burnIn && !captionTrack.hidden) {
+  if (extra.captions && doc.captionStyle.burnIn && shown.length) {
     // Batas dalam frame, dengan aturan "caption aktif" dan "kata aktif" yang sama seperti preview.
-    const framed = captionClips(doc)
+    const framed = shown
       .filter((c) => c.caption?.trim())
       .map((c) => {
         const start = at(c.start);

@@ -16,6 +16,7 @@ import { docDuration, videoTrack } from "./commands";
 import type { Command } from "./commands";
 import { renderProject, useExport } from "./export";
 import { useStore } from "./store";
+import { partnerOf } from "./tracks";
 import { useVoice } from "./voice";
 
 /** true setelah ada perintah dari asisten. */
@@ -82,8 +83,9 @@ function describe() {
     ratio: d.ratio,
     duration: round(docDuration(d)),
     media: d.media.map((m) => ({ mediaId: m.id, kind: m.kind, name: m.name, duration: round(m.duration) })),
+    // Urutan dari atas ke bawah; baris gambar atas menutupi yang di bawah.
     tracks: d.tracks.map((t) => ({
-      track: t.kind,
+      track: t.main ? "utama" : t.kind === "visual" ? "gambar" : "audio",
       ...(t.locked && { locked: true }),
       clips: t.clips.map((c) => ({
         clipId: c.id,
@@ -92,6 +94,8 @@ function describe() {
         ...(c.mediaId && { media: d.media.find((m) => m.id === c.mediaId)?.name, sourceStart: round(c.in) }),
         ...(c.speed !== 1 && { speed: c.speed }),
         ...(c.muted && { muted: true }),
+        ...(c.role && { role: c.role }),
+        ...(c.link && { pair: c.link }),
         ...(c.caption !== undefined && { caption: c.caption }),
         ...(c.text && { text: c.text.content }),
         ...(c.blurBox && { blur: true }),
@@ -163,7 +167,7 @@ const TOOLS: Record<string, (args: any) => Promise<unknown>> = {
       .filter((c) => time > c.start && time < c.start + c.duration)
       .map((c) => ({ clipId: c.id, newId: uid() }));
     apply({ type: "split", time, targets });
-    return { clips: describe().tracks.find((t) => t.track === "video")!.clips };
+    return { clips: describe().tracks.find((t) => t.track === "utama")!.clips };
   },
 
   async trim({ clipId, edge, time }) {
@@ -182,7 +186,7 @@ const TOOLS: Record<string, (args: any) => Promise<unknown>> = {
   async move_clip({ clipId, toIndex }) {
     clip(clipId);
     apply({ type: "moveClip", clipId, toIndex });
-    return { clips: describe().tracks.find((t) => t.track === "video")!.clips };
+    return { clips: describe().tracks.find((t) => t.track === "utama")!.clips };
   },
 
   async set_clip({ clipId, speed, ...patch }) {
@@ -192,7 +196,8 @@ const TOOLS: Record<string, (args: any) => Promise<unknown>> = {
     if (Object.keys(patch).length) commands.push({ type: "updateClips", clipIds: [clipId], patch });
     if (!commands.length) throw new Error("Tidak ada pengaturan yang diberikan.");
     apply(...commands);
-    return clip(clipId);
+    const sound = partnerOf(doc(), clipId);
+    return { ...clip(clipId), ...(sound && { volume: sound.volume, muted: sound.muted }) };
   },
 
   async auto_caption() {

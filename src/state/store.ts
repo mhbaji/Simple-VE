@@ -5,6 +5,7 @@ import type { Levels } from "../ducking";
 import type { Cache, Clip, Media, Project, Ratio, Settings, TextStyle, TrackKind } from "../types";
 import { docDuration, emptyDoc, newHistory, normalizeDoc, redo, run, undo, videoTrack } from "./commands";
 import type { Command, History } from "./commands";
+import { partnerOf } from "./tracks";
 
 interface Open {
   dir: string;
@@ -36,7 +37,7 @@ interface State {
   selected: string[];
   snapping: boolean;
   zoom: number; // piksel per detik di timeline
-  clipboard: { kind: TrackKind; clip: Clip }[];
+  clipboard: { trackId: string; kind: TrackKind; clip: Clip }[];
   /** Tingkat suara file yang dipakai untuk mengecilkan musik. */
   levels: Levels;
   ensureLevels: () => Promise<void>;
@@ -59,7 +60,7 @@ interface State {
   paste: () => void;
   freezeAtPlayhead: () => void;
   flipSelected: () => void;
-  detachSelected: () => void;
+  unlinkSelected: () => void;
   relink: (mediaId: string, path: string) => Promise<void>;
   undo: () => void;
   redo: () => void;
@@ -83,7 +84,7 @@ const pendingLevels = new Map<string, Promise<void>>();
 
 export const useStore = create<State>((set, get) => {
   const toProject = (open: Open): Project => ({
-    version: 1,
+    version: 2,
     name: open.name,
     ratio: open.history.doc.ratio,
     updatedAt: Date.now(),
@@ -136,13 +137,11 @@ export const useStore = create<State>((set, get) => {
     }
   };
 
-  /** Klip terpilih beserta jenis track-nya. */
-  const selection = () => {
-    const { open, selected } = get();
-    return (open?.history.doc.tracks ?? []).flatMap((t) =>
-      t.clips.filter((c) => selected.includes(c.id)).map((clip) => ({ kind: t.kind, clip })),
+  /** Klip terpilih beserta barisnya. */
+  const selection = (ids = get().selected) =>
+    (get().open?.history.doc.tracks ?? []).flatMap((t) =>
+      t.clips.filter((c) => ids.includes(c.id)).map((clip) => ({ trackId: t.id, kind: t.kind, main: !!t.main, clip })),
     );
-  };
 
   /** Klip yang dilewati playhead: yang dipilih, atau klip video jika tidak ada. */
   const atPlayhead = () => {
@@ -215,7 +214,7 @@ export const useStore = create<State>((set, get) => {
       const stamp = new Date().toISOString().slice(0, 10);
       const dir = `${get().settings!.projectsDir}\\${stamp}-${crypto.randomUUID().slice(0, 8)}`;
       const project: Project = {
-        version: 1,
+        version: 2,
         name,
         ratio,
         updatedAt: Date.now(),
@@ -274,31 +273,41 @@ export const useStore = create<State>((set, get) => {
       set({ selected: targets.map((t) => t.newId) });
     },
     copySelected: () => {
-      const items = selection();
+      const doc = get().open?.history.doc;
+      if (!doc) return;
+      // Suara pasangan ikut disalin.
+      const ids = get().selected.flatMap((id) => [id, partnerOf(doc, id)?.id ?? id]);
+      const items = selection(ids).map(({ trackId, kind, clip }) => ({ trackId, kind, clip }));
       if (items.length) set({ clipboard: items });
     },
     paste: () => {
-      const items = get().clipboard.map(({ kind, clip }) => ({ kind, clip: { ...clip, id: uid() } }));
+      const links = new Map<string, string>();
+      const pictures = get().clipboard.filter((i) => i.kind === "visual").map(({ clip, ...rest }) => {
+        const id = uid();
+        if (clip.link) links.set(clip.link, id);
+        return { ...rest, clip: { ...clip, id, link: clip.link && id } };
+      });
+      const sounds = get().clipboard.filter((i) => i.kind === "audio").map(({ clip, ...rest }) => {
+        const link = clip.link ? links.get(clip.link) : undefined;
+        return { ...rest, clip: { ...clip, id: link ? `${link}-suara` : uid(), link } };
+      });
+      const items = [...pictures, ...sounds];
       if (!items.length) return;
       get().dispatch({ type: "paste", time: get().time, items });
-      set({ selected: items.map((i) => i.clip.id) });
+      set({ selected: (pictures.length ? pictures : sounds).map((i) => i.clip.id) });
     },
     freezeAtPlayhead: () =>
       get().dispatch({ type: "freeze", time: get().time, ids: [uid(), uid()], duration: FREEZE_SECONDS }),
     flipSelected: () => {
-      const items = selection().filter((i) => (i.kind === "video" || i.kind === "overlay") && !i.clip.text);
+      const items = selection().filter((i) => i.kind === "visual" && i.clip.mediaId && !i.clip.text);
       if (!items.length) return;
       get().dispatch({ type: "updateClips", clipIds: items.map((i) => i.clip.id), patch: { flip: !items[0].clip.flip } });
     },
-    detachSelected: () => {
-      const targets = selection().map(({ clip }) => ({ clipId: clip.id, newId: uid() }));
-      get().dispatch({ type: "detachAudio", targets });
-    },
+    unlinkSelected: () => get().dispatch({ type: "unlink", clipIds: get().selected }),
 
     ensureLevels: async () => {
       const doc = get().open?.history.doc;
-      const music = doc?.tracks.find((t) => t.kind === "music");
-      if (!doc || !music?.clips.some((c) => c.duck)) return;
+      if (!doc?.tracks.some((t) => t.clips.some((c) => c.role === "music" && c.duck))) return;
       const jobs = speechClips(doc)
         .map(({ media }) => media.path)
         .filter((path) => !get().levels[path] && !get().open?.missing.includes(path))

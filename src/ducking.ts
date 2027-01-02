@@ -1,7 +1,7 @@
 // Musik mengecil saat ada suara bicara. "Bicara" di sini berarti suara klip lain
 // (bukan musik atau efek) yang lebih keras dari ambang.
 import { fadeLevel } from "./render.ts";
-import type { Doc, TrackKind } from "./types.ts";
+import type { Doc } from "./types.ts";
 
 export const LEVEL_STEP = 0.05; // detik per nilai tingkat suara
 export const DUCK_GAIN = 0.25;
@@ -9,7 +9,6 @@ const THRESHOLD_DB = -35;
 const ATTACK = 0.25;
 const RELEASE = 0.4;
 const MERGE_GAP = ATTACK + RELEASE + LEVEL_STEP;
-const SPEECH_TRACKS: TrackKind[] = ["video", "overlay", "audio", "voiceover"];
 
 /** Tingkat suara (dBFS) tiap LEVEL_STEP detik, per path file. */
 export type Levels = Record<string, number[]>;
@@ -17,8 +16,8 @@ export type Levels = Record<string, number[]>;
 /** Klip yang suaranya dianggap bicara. */
 export function speechClips(doc: Doc) {
   return doc.tracks
-    .filter((t) => SPEECH_TRACKS.includes(t.kind) && !t.muted)
-    .flatMap((t) => t.clips)
+    .filter((t) => !t.muted)
+    .flatMap((t) => t.clips.filter((c) => !c.role))
     .flatMap((clip) => {
       const media = doc.media.find((m) => m.id === clip.mediaId);
       return media?.hasAudio && !clip.muted && !clip.freeze && clip.volume > 0 ? [{ clip, media }] : [];

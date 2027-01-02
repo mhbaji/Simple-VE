@@ -22,14 +22,14 @@ export function stillDoc(doc: Doc, time: number): Doc {
     tracks: doc.tracks.map((t) => {
       // Di tengah cross dissolve, klip sebelumnya ikut terlihat.
       const mixed = (c: Clip): Clip => {
-        const m = t.kind === "video" ? transition(doc, t.clips, t.clips.indexOf(c)) : null;
+        const m = t.main ? transition(doc, t.clips, t.clips.indexOf(c)) : null;
         const offset = time - c.start;
         if (!m || offset >= m.length) return { ...still(c), mix: undefined, dissolve: 0 };
         const from = m.from.freeze ? m.from : { ...m.from, in: m.from.in + offset * m.from.speed };
         return { ...still(c), mix: { from: { ...from, freeze: true }, length: m.length, offset } };
       };
-      const clips = t.kind === "video" || t.kind === "overlay" ? t.clips.filter(at).map(mixed) : [];
-      return { ...t, clips: t.kind === "video" ? clips.map((c) => ({ ...c, freeze: true })) : clips };
+      const clips = t.kind === "visual" ? t.clips.filter(at).map(mixed) : [];
+      return { ...t, clips: t.main ? clips.map((c) => ({ ...c, freeze: true })) : clips };
     }),
   };
 }

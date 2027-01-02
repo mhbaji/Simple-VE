@@ -4,6 +4,7 @@ import { timecode } from "../format";
 import { docDuration } from "../state/commands";
 import { FONTS } from "../textImage";
 import { useStore } from "../state/store";
+import { partnerOf } from "../state/tracks";
 import { CleanButtons } from "./CleanButtons";
 import type { Adjust, Clip, ClipProps, Crop, Media, TextStyle } from "../types";
 
@@ -62,7 +63,7 @@ async function trimSilence(clip: Clip, media: Media) {
 export function Inspector() {
   const doc = useStore((s) => s.open)!.history.doc;
   const selected = useStore((s) => s.selected);
-  const { dispatch, flipSelected, detachSelected } = useStore.getState();
+  const { dispatch, flipSelected, unlinkSelected } = useStore.getState();
   const [cropping, setCropping] = useState(false);
   const [advance, setAdvance] = useState(false);
   const addBlur = () => {
@@ -84,10 +85,14 @@ export function Inspector() {
   }
   const { clip, track } = first;
   const ids = found.map((f) => f.clip.id);
-  const main = track.kind === "video";
+  const main = !!track.main;
+  // Suara klip gambar ada di klip pasangannya.
+  const partner = partnerOf(doc, clip.id);
+  const sound = partner ?? clip;
+  const soundMedia = doc.media.find((m) => m.id === sound.mediaId);
   const text = clip.text;
   const caption = clip.caption !== undefined;
-  const picture = main || (track.kind === "overlay" && !!media);
+  const picture = track.kind === "visual" && !!media;
   const still = clip.freeze && !main; // gambar dan teks: lamanya bisa diatur
 
   const set = (patch: Partial<ClipProps>, key?: string) =>
@@ -209,7 +214,7 @@ export function Inspector() {
             <Slider label="Kecepatan" value={Math.log2(clip.speed)} min={-2} max={2} step={0.05}
               text={`${clip.speed.toFixed(2).replace(".", ",")}x`}
               onChange={(v) => dispatch({ type: "setSpeed", clipIds: ids, speed: Math.round(2 ** v * 100) / 100 }, `speed:${ids.join()}`)} />
-            <Slider label="Volume" value={Math.round(clip.volume * 100)} min={0} max={200} text={pct(clip.volume)}
+            <Slider label="Volume" value={Math.round(sound.volume * 100)} min={0} max={200} text={pct(sound.volume)}
               onChange={(v) => set({ volume: v / 100 }, "volume")} />
           </>
         )}
@@ -264,21 +269,21 @@ export function Inspector() {
             {fade("fadeOut", "Fade keluar")}
           </div>
         )}
-        {track.kind === "music" &&
+        {clip.role === "music" &&
           check("Kecilkan otomatis saat ada suara bicara", clip.duck, (duck) => {
             set({ duck });
             void useStore.getState().ensureLevels();
           })}
-        {!clip.freeze && ids.length === 1 && media?.hasAudio && <CleanButtons clip={clip} media={media} />}
+        {!clip.freeze && ids.length === 1 && soundMedia?.hasAudio && <CleanButtons clip={sound} media={soundMedia} />}
         {!clip.freeze && ids.length === 1 && media?.kind === "audio" && (
           <button onClick={() => void trimSilence(clip, media)}>Potong bagian hening</button>
         )}
         {!clip.freeze && (
           <div className="pair">
-            {main && (
-              <button disabled={!media!.hasAudio || clip.muted} onClick={detachSelected}>Pisah audio</button>
+            {clip.link && (
+              <button title="Gambar dan suara diedit sendiri-sendiri" onClick={unlinkSelected}>Lepas pasangan</button>
             )}
-            <button aria-pressed={clip.muted} onClick={() => set({ muted: !clip.muted })}>Bisukan</button>
+            <button aria-pressed={sound.muted} onClick={() => set({ muted: !sound.muted })}>Bisukan</button>
           </div>
         )}
       </fieldset>

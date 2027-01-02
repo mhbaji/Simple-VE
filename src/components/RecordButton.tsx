@@ -6,7 +6,6 @@ import { Icon } from "./Icon";
 
 export function RecordButton() {
   const recording = useVoice((s) => s.recording);
-  const locked = useStore((s) => s.open!.history.doc.tracks.find((t) => t.kind === "voiceover")!.locked);
   const { record, stopRecording } = useVoice.getState();
   const [, setTick] = useState(0);
 
@@ -23,7 +22,7 @@ export function RecordButton() {
       <span className="dot" /> Stop {timecode((Date.now() - recording.since) / 1000)}
     </button>
   ) : (
-    <button className="record" disabled={locked} title="Rekam ke track voice over di posisi playhead"
+    <button className="record" title="Rekam ke baris audio di posisi playhead"
       onClick={() => record().catch((e) => useStore.getState().fail(`Mikrofon tidak bisa dipakai: ${e}`))}>
       <Icon name="voice" size={16} /> Rekam
     </button>

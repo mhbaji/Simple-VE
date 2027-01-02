@@ -1,5 +1,6 @@
 export type Ratio = "9:16" | "16:9";
-export type TrackKind = "overlay" | "video" | "audio" | "caption" | "voiceover" | "music" | "sfx";
+/** Hanya dua jenis baris; jenis isinya menempel di klip. */
+export type TrackKind = "visual" | "audio";
 
 export type MediaKind = "video" | "image" | "audio";
 
@@ -119,6 +120,10 @@ export interface ClipProps {
   part?: string;
   /** Media sebelum suaranya dibersihkan. */
   originalId?: string;
+  /** Klip suara yang bukan bicara: musik atau efek. */
+  role?: "music" | "sfx";
+  /** Gambar dan suara dari satu video berbagi id ini; diedit bersama. */
+  link?: string;
 }
 
 export interface Clip extends ClipProps {
@@ -138,6 +143,8 @@ export interface Clip extends ClipProps {
 export interface Track {
   id: string;
   kind: TrackKind;
+  /** Baris gambar utama: klipnya selalu merapat. */
+  main?: boolean;
   hidden: boolean;
   muted: boolean;
   locked: boolean;
@@ -161,7 +168,7 @@ export interface Cache {
 }
 
 export interface Project {
-  version: 1;
+  version: 2;
   name: string;
   ratio: Ratio;
   updatedAt: number;

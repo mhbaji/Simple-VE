@@ -51,7 +51,7 @@ export function MediaPanel() {
                 <div className="add">
                   {m.kind === "video" && (
                     <>
-                      <button aria-label={`Tambahkan ${m.name} ke timeline`} title="Tambahkan ke track video"
+                      <button aria-label={`Tambahkan ${m.name} ke timeline`} title="Tambahkan ke baris gambar utama"
                         disabled={locked || missing}
                         onClick={() => dispatch({ type: "addClip", clipId: crypto.randomUUID(), mediaId: m.id })}>
                         <Icon name="plus" size={14} />

@@ -25,7 +25,9 @@ function twoClips() {
 }
 
 const layout = (doc: Doc) => videoTrack(doc).clips.map((c) => [c.id, c.start, c.in, c.duration]);
-const audio = (doc: Doc) => doc.tracks.find((t) => t.kind === "audio")!.clips;
+const audio = (doc: Doc) => doc.tracks.filter((t) => t.kind === "audio").flatMap((t) => t.clips);
+const picturesAbove = (doc: Doc) => doc.tracks.filter((t) => t.kind === "visual" && !t.main).map((t) => t.clips.map((c) => c.id));
+const sounds = (doc: Doc) => audio(doc).map((c) => [c.id, c.start, c.in, c.duration]);
 
 test("klip video tersusun rapat dan bisa digeser urutannya", () => {
   const h = twoClips();
@@ -55,10 +57,9 @@ test("perintah tanpa perubahan tidak masuk riwayat", () => {
 });
 
 test("track terkunci tidak bisa diubah", () => {
-  const h = run(twoClips(), { type: "setTrack", trackId: "video", patch: { locked: true } });
+  const h = run(twoClips(), { type: "setTrack", trackId: "g1", patch: { locked: true } });
   assert.equal(run(h, { type: "addClip", clipId: "3", mediaId: "a" }), h);
   assert.equal(run(h, { type: "remove", clipIds: ["1"] }), h);
-  assert.equal(run(h, { type: "detachAudio", targets: [{ clipId: "1", newId: "x" }] }), h);
 });
 
 test("split, trim, hapus, dan kecepatan", () => {
@@ -76,27 +77,101 @@ test("split, trim, hapus, dan kecepatan", () => {
   assert.deepEqual(layout(doc), [["1", 0, 0, 2], ["3", 2, 3, 3]]);
 });
 
-test("duplikat, tempel, freeze, dan pisah audio", () => {
+test("duplikat, tempel, dan freeze membawa suaranya", () => {
   let doc = twoClips().doc;
   doc = applyCommand(doc, { type: "duplicate", targets: [{ clipId: "1", newId: "d" }] });
   assert.deepEqual(layout(doc).map((c) => c[0]), ["1", "d", "2"]);
   const copy = videoTrack(doc).clips[2];
-  doc = applyCommand(doc, { type: "paste", time: 0, items: [{ kind: "video", clip: { ...copy, id: "p" } }] });
+  doc = applyCommand(doc, { type: "paste", time: 0, items: [{ trackId: "g1", kind: "visual", clip: { ...copy, id: "p", link: undefined } }] });
   assert.deepEqual(layout(doc).map((c) => c[0]), ["p", "1", "d", "2"]);
   doc = applyCommand(doc, { type: "freeze", time: 2, ids: ["f", "r"], duration: 3 });
   assert.deepEqual(layout(doc).map((c) => c[0]), ["p", "f", "r", "1", "d", "2"]);
-  doc = applyCommand(doc, { type: "detachAudio", targets: [{ clipId: "1", newId: "au" }] });
-  assert.equal(audio(doc)[0].start, videoTrack(doc).clips[3].start);
-  assert.equal(videoTrack(doc).clips[3].muted, true);
-  doc = applyCommand(doc, { type: "moveLayer", clipId: "au", start: 1.5 });
-  assert.equal(audio(doc)[0].start, 1.5);
+  // tiap klip gambar bersuara punya pasangannya, di waktu dan potongan yang sama
+  for (const picture of videoTrack(doc).clips.filter((c) => c.link)) {
+    const sound = audio(doc).find((c) => c.link === picture.link)!;
+    assert.deepEqual([sound.start, sound.in, sound.duration], [picture.start, picture.in, picture.duration]);
+  }
+  // freeze frame tidak bersuara
+  assert.equal(videoTrack(doc).clips[1].link, undefined);
 });
 
-test("project tahap 1 dilengkapi saat dibuka", () => {
-  const old = { ratio: "9:16", media: [], tracks: [{ id: "video", kind: "video", hidden: false, muted: false, locked: false, clips: [{ id: "1", mediaId: "a", start: 0, in: 0, duration: 4 }] }] };
-  const doc = normalizeDoc(old as unknown as Doc);
+test("gambar dan suara diedit bersama, sampai pasangannya dilepas", () => {
+  let doc = twoClips().doc;
+  assert.deepEqual(sounds(doc), [["1-suara", 0, 0, 4], ["2-suara", 4, 0, 6]]);
+  assert.ok(videoTrack(doc).clips.every((c) => c.muted));
+  // dipotong lewat klip suaranya: gambarnya ikut
+  doc = applyCommand(doc, { type: "split", time: 6, targets: [{ clipId: "2-suara", newId: "3" }] });
+  assert.deepEqual(layout(doc), [["1", 0, 0, 4], ["2", 4, 0, 2], ["3", 6, 2, 4]]);
+  assert.deepEqual(sounds(doc), [["1-suara", 0, 0, 4], ["2-suara", 4, 0, 2], ["3-suara", 6, 2, 4]]);
+  doc = applyCommand(doc, { type: "trim", clipId: "1-suara", edge: "end", time: 3 });
+  assert.deepEqual(sounds(doc).map((c) => c[1]), [0, 3, 5]);
+  // volume ke suara, fade ke keduanya
+  doc = applyCommand(doc, { type: "updateClips", clipIds: ["1"], patch: { volume: 0.5, fadeIn: 1, zoom: 2 } });
+  assert.deepEqual([audio(doc)[0].volume, audio(doc)[0].fadeIn, audio(doc)[0].zoom], [0.5, 1, 1]);
+  assert.deepEqual([videoTrack(doc).clips[0].volume, videoTrack(doc).clips[0].fadeIn, videoTrack(doc).clips[0].zoom], [1, 1, 2]);
+  doc = applyCommand(doc, { type: "remove", clipIds: ["2-suara"] });
+  assert.deepEqual(layout(doc).map((c) => c[0]), ["1", "3"]);
+  assert.deepEqual(sounds(doc).map((c) => c[0]), ["1-suara", "3-suara"]);
+  // setelah dilepas, suara bisa digeser dan dihapus sendiri
+  doc = applyCommand(doc, { type: "unlink", clipIds: ["1"] });
+  doc = applyCommand(doc, { type: "moveLayer", clipId: "1-suara", start: 1.5 });
+  assert.equal(audio(doc)[0].start, 1.5);
+  doc = applyCommand(doc, { type: "remove", clipIds: ["1-suara"] });
+  assert.deepEqual(layout(doc).map((c) => c[0]), ["1", "3"]);
+});
+
+test("banyak baris: tambah, pindah antar baris, dan hapus yang kosong", () => {
+  let doc = twoClips().doc;
+  doc = applyCommand(doc, { type: "addTrack", kind: "visual", id: "atas" });
+  doc = applyCommand(doc, { type: "addTrack", kind: "audio", id: "bawah" });
+  assert.deepEqual(doc.tracks.map((t) => t.id), ["atas", "g2", "g1", "a1", "bawah"]);
+  // klip utama dinaikkan ke baris bebas: sisanya merapat, suaranya ikut ke waktu baru
+  doc = applyCommand(doc, { type: "moveLayer", clipId: "1", start: 2, trackId: "atas" });
+  assert.deepEqual(layout(doc), [["2", 0, 0, 6]]);
+  assert.deepEqual(sounds(doc), [["1-suara", 2, 0, 4], ["2-suara", 0, 0, 6]]);
+  // suara pasangan pindah baris tanpa melepas pasangan
+  doc = applyCommand(doc, { type: "moveLayer", clipId: "1-suara", start: 3, trackId: "bawah" });
+  assert.equal(doc.tracks.find((t) => t.id === "bawah")!.clips[0].start, 3);
+  assert.equal(doc.tracks.find((t) => t.id === "atas")!.clips[0].start, 3);
+  // kembali ke baris utama
+  doc = applyCommand(doc, { type: "moveLayer", clipId: "1", start: 0, trackId: "g1" });
+  assert.deepEqual(layout(doc), [["1", 0, 0, 4], ["2", 4, 0, 6]]);
+  assert.equal(applyCommand(doc, { type: "removeTrack", trackId: "g1" }), doc);
+  assert.equal(applyCommand(doc, { type: "removeTrack", trackId: "atas" }).tracks.length, 4);
+});
+
+/** Project versi 1: satu baris untuk tiap jenis. */
+function oldDoc(): Doc {
+  const track = (kind: string, clips: object[], muted = false) => ({ id: kind, kind, hidden: false, muted, locked: false, clips });
+  return {
+    ratio: "9:16",
+    media: [media("a", 4), { ...media("m", 60), kind: "audio" as const }],
+    tracks: [
+      track("overlay", []),
+      track("video", [{ id: "1", mediaId: "a", start: 0, in: 0, duration: 4, volume: 0.8, fadeIn: 1 }]),
+      track("audio", []),
+      track("caption", [{ id: "c", mediaId: "", start: 1, in: 0, duration: 1, freeze: true, caption: "halo" }]),
+      track("voiceover", []),
+      track("music", [{ id: "mu", mediaId: "m", start: 0, in: 0, duration: 30 }]),
+      track("sfx", []),
+    ],
+  } as unknown as Doc;
+}
+
+test("project lama dipindahkan ke dua jenis baris", () => {
+  const doc = normalizeDoc(oldDoc());
+  assert.deepEqual(doc.tracks.map((t) => [t.kind, !!t.main, t.clips.map((c) => c.id)]), [
+    ["visual", false, ["c"]], ["visual", false, []], ["visual", true, ["1"]],
+    ["audio", false, ["1-suara"]], ["audio", false, ["mu"]],
+  ]);
   assert.equal(videoTrack(doc).clips[0].speed, 1);
-  assert.equal(doc.tracks.length, 7);
+  assert.equal(videoTrack(doc).clips[0].muted, true);
+  assert.deepEqual([audio(doc)[0].volume, audio(doc)[0].fadeIn, audio(doc)[0].muted], [0.8, 1, false]);
+  assert.equal(audio(doc)[1].role, "music");
+  // musik tidak memperpanjang hasil
+  assert.equal(docDuration(doc), 4);
+  // dibuka lagi tidak berubah
+  assert.deepEqual(normalizeDoc(doc), doc);
 });
 
 test("rencana ekspor: jumlah frame tidak menumpuk selisih", () => {
@@ -135,12 +210,12 @@ function layered() {
   return applyCommand(doc, { type: "addLayer", clipId: "im", mediaId: "p", time: 2 });
 }
 
-test("lapisan: gambar dan teks ke overlay, audio ke musik", () => {
+test("lapisan: yang baru di baris atas, audio ke baris audio", () => {
   const doc = layered();
-  const ids = (kind: string) => doc.tracks.find((t) => t.kind === kind)!.clips.map((c) => c.id);
-  assert.deepEqual(ids("overlay"), ["t", "im"]);
-  assert.deepEqual(ids("music"), ["mu"]);
-  // gambar tidak boleh masuk track video
+  // gambar menimpa teks yang sewaktu, jadi dapat baris baru di atasnya
+  assert.deepEqual(picturesAbove(doc), [["im"], ["t"]]);
+  assert.deepEqual(audio(doc).map((c) => [c.id, c.role]), [["1-suara", undefined], ["2-suara", undefined], ["mu", "music"]]);
+  // gambar tidak boleh masuk baris utama
   assert.equal(applyCommand(doc, { type: "addClip", clipId: "z", mediaId: "p" }), doc);
 });
 
@@ -149,10 +224,11 @@ test("musik panjang tidak memperpanjang video", () => {
   assert.equal(docDuration(doc), 10);
   const plan = buildPlan(doc, { resolution: 720, fps: 30, quality: "hemat", encoder: "cpu", output: "x.mp4" }, { text: renderText });
   assert.equal(plan.frames, 300);
-  assert.equal(plan.audio[0].samples, 10 * 48000);
-  assert.equal(plan.audio[0].duck, true);
-  // teks selalu di atas gambar walau ditambahkan lebih dulu
-  assert.deepEqual(plan.layers.map((l) => [l.start, l.frames, l.png !== ""]), [[60, 120, false], [30, 120, true]]);
+  const song = plan.audio.find((a) => a.duck)!;
+  assert.equal(song.samples, 10 * 48000);
+  assert.equal(plan.audio.length, 3);
+  // digambar dari baris bawah ke atas: teks dulu, lalu gambar
+  assert.deepEqual(plan.layers.map((l) => [l.start, l.frames, l.png !== ""]), [[30, 120, true], [60, 120, false]]);
 });
 
 test("musik mengecil hanya saat suara cukup keras", () => {
@@ -271,7 +347,7 @@ test("voice over ditaruh berurutan, menggantikan bagian yang sama", () => {
   const line = { id: "k1", part: "p2", start: 0.5, end: 1.5, text: "halo", words: [{ text: "halo", start: 0, end: 1 }] };
   doc = applyCommand(doc, { type: "placeVoice", time: 1, captions: [line],
     items: [{ clipId: "a", part: "p1", mediaId: "s1" }, { clipId: "b", part: "p2", mediaId: "s2" }] });
-  const voices = (d: Doc) => d.tracks.find((t) => t.kind === "voiceover")!.clips.map((c) => [c.id, c.start, c.duration]);
+  const voices = (d: Doc) => audio(d).filter((c) => c.part).map((c) => [c.id, c.start, c.duration]);
   assert.deepEqual(voices(doc), [["a", 1, 2], ["b", 3, 3]]);
   assert.deepEqual(captionsOf(doc), [[3.5, 4.5, "halo"]]);
   // caption dari naskah tidak ikut bergeser saat video dipotong
@@ -297,8 +373,8 @@ test("kotak blur dan warna masuk rencana ekspor; frame thumbnail diambil di posi
   const still = stillDoc(doc, 1.5);
   assert.equal(videoTrack(still).clips.length, 1);
   assert.equal(videoTrack(still).clips[0].in, first.in + 1.5);
-  assert.equal(still.tracks.find((t) => t.kind === "overlay")!.clips.length, 1);
-  assert.equal(stillDoc(doc, 0.5).tracks.find((t) => t.kind === "overlay")!.clips.length, 0);
+  assert.equal(still.tracks.find((t) => t.id === "g2")!.clips.length, 1);
+  assert.equal(stillDoc(doc, 0.5).tracks.find((t) => t.id === "g2")!.clips.length, 0);
 });
 
 test("cross dissolve melanjutkan klip sebelumnya tanpa menggeser timeline", () => {

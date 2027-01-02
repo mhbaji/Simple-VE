@@ -30,7 +30,7 @@ fn read_project(dir: &Path) -> Result<Value, String> {
         .map_err(|e| format!("Tidak bisa membaca {}: {e}", file.display()))?;
     let project: Value = serde_json::from_str(&text)
         .map_err(|e| format!("Project rusak ({}): {e}", file.display()))?;
-    if project["version"] != 1 || !project["doc"]["tracks"].is_array() {
+    if !matches!(project["version"].as_u64(), Some(1 | 2)) || !project["doc"]["tracks"].is_array() {
         return Err(format!("Bukan project Simple VE: {}", file.display()));
     }
     Ok(project)
@@ -95,10 +95,27 @@ pub fn load_project(dir: String) -> Result<Value, String> {
     read_project(Path::new(&dir))
 }
 
+/// Sebelum project versi 1 ditimpa susunan baru, file lamanya disimpan.
+fn backup_old(file: &Path, project: &Value) -> Result<(), String> {
+    let backup = file.with_file_name("project.v1.bak.json");
+    if project["version"] != 2 || backup.exists() {
+        return Ok(());
+    }
+    let old = fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    match old {
+        Some(old) if old["version"] == 1 => fs::copy(file, backup)
+            .map(|_| ())
+            .map_err(|e| format!("Cadangan project lama gagal dibuat: {e}")),
+        _ => Ok(()),
+    }
+}
+
 #[tauri::command]
 pub fn save_project(dir: String, project: Value) -> Result<(), String> {
     let text = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
-    write_atomic(&Path::new(&dir).join("project.json"), &text)
+    let file = Path::new(&dir).join("project.json");
+    backup_old(&file, &project)?;
+    write_atomic(&file, &text)
 }
 
 fn session_file(app: &AppHandle) -> Result<PathBuf, String> {

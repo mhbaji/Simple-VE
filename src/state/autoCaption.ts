@@ -7,6 +7,7 @@ import { SAMPLE_RATE } from "../render";
 import type { AudioPiece } from "../render";
 import { groupWords } from "../transcript";
 import type { Doc } from "../types";
+import { captionClips } from "./captions";
 import { docDuration } from "./commands";
 import { useStore } from "./store";
 
@@ -42,7 +43,7 @@ export const useAutoCaption = create<State>((set, get) => ({
     if (!open || !settings || get().progress !== null) return;
     const { doc } = open.history;
     const pieces = speechPieces(doc);
-    const existing = doc.tracks.find((t) => t.kind === "caption")!.clips.length;
+    const existing = captionClips(doc).length;
     if (pieces.length && existing && !(await ask(`Ganti ${existing} baris caption yang ada?`))) return;
 
     set({ progress: 0 });

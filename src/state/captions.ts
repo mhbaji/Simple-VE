@@ -26,7 +26,7 @@ export const captionTextStyle = (style: CaptionStyle, content: string): TextStyl
 });
 
 export const captionClips = (doc: Doc): Clip[] =>
-  [...doc.tracks.find((t) => t.kind === "caption")!.clips].sort((a, b) => a.start - b.start);
+  doc.tracks.flatMap((t) => t.clips.filter((c) => c.caption !== undefined)).sort((a, b) => a.start - b.start);
 
 /** Hanya satu caption tampil: yang mulainya paling akhir. `clips` harus terurut. */
 export const activeCaption = <T extends { start: number; duration: number }>(clips: T[], time: number): T | undefined =>
@@ -116,7 +116,7 @@ function moved(
 
 /** Hitung ulang waktu caption setelah klip video dipotong, digeser, atau diubah. */
 export function followVideo(previous: Doc, next: Doc): Doc {
-  const video = (d: Doc) => d.tracks.find((t) => t.kind === "video")!.clips;
+  const video = (d: Doc) => d.tracks.find((t) => t.main)!.clips;
   const before = video(previous);
   const after = video(next);
   const timing = (clips: Clip[]) => JSON.stringify(clips.map((c) => [c.id, c.mediaId, c.start, c.in, c.duration, c.speed]));
@@ -124,10 +124,10 @@ export function followVideo(previous: Doc, next: Doc): Doc {
 
   let changed = false;
   const tracks = next.tracks.map((track) => {
-    if (track.kind !== "caption" || track.locked || !track.clips.length) return track;
+    if (track.kind !== "visual" || track.locked || !track.clips.some((c) => c.caption !== undefined)) return track;
     const clips = track.clips.flatMap((caption) => {
       // Caption dari naskah mengikuti voice over, bukan potongan video.
-      if (caption.part) return [caption];
+      if (caption.caption === undefined || caption.part) return [caption];
       const range = moved(caption, before, after);
       if (!range) return [];
       const [start, end] = range;

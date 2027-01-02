@@ -134,11 +134,12 @@ dd { margin: 0; text-align: right; }
 .timeline { height: 318px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
 .timeline-tools { display: flex; align-items: center; gap: 8px; }
 .timeline-tools button { min-height: 34px; width: 36px; }
+.timeline-tools button:not(.icon) { width: auto; padding: 0 10px; white-space: nowrap; }
 .zoom { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .timeline-scroll { flex: 1; min-height: 0; overflow: auto; }
 .timeline-content { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .row { display: flex; gap: 8px; height: 28px; }
-.row.video { height: 42px; }
+.row.main { height: 42px; }
 .row.ruler-row { height: 20px; position: sticky; top: 0; z-index: 3; background: var(--panel); }
 .track-label { position: sticky; left: 0; z-index: 2; width: 150px; flex-shrink: 0; display: flex; align-items: center; gap: 2px; background: var(--panel); color: var(--muted); font-size: 12px; }
 .track-label span { flex: 1; }
@@ -150,6 +151,14 @@ dd { margin: 0; text-align: right; }
 .lane.off { opacity: 0.4; }
 .clip { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; padding: 0 6px; overflow: hidden; white-space: nowrap; border: 1px solid transparent; border-radius: 4px; background: #35547a; font-size: 11px; cursor: grab; touch-action: none; }
 .clip.selected { border-color: var(--accent); }
+/* warna menurut isi klip, bukan barisnya */
+.clip.c-sound { background: #3f6a5a; }
+.clip.c-voice { background: #2f6b55; }
+.clip.c-music { background: #48526b; }
+.clip.c-image, .clip.c-text, .clip.c-blur { background: #6b4f86; }
+.clip.c-caption { background: #3f6b5c; }
+.clip.paired { border-color: var(--accent); border-style: dashed; }
+.lane.drop { outline: 1px dashed var(--accent); }
 .clip.moving { z-index: 1; opacity: 0.8; cursor: grabbing; }
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; z-index: 1; }
 
@@ -168,7 +177,6 @@ dd { margin: 0; text-align: right; }
 .clip .handle.start { left: 0; }
 .clip .handle.end { right: 0; }
 .clip:hover .handle, .clip.selected .handle { background: #ffffff55; }
-.row.audio .clip { background: #3f6a5a; }
 
 /* preview berlapis */
 .layer { position: absolute; inset: 0; overflow: hidden; }
@@ -217,8 +225,6 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
 .check { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .preset { min-height: 52px; }
-.row.overlay .clip { background: #6b4f86; }
-.row.music .clip { background: #48526b; }
 
 /* caption */
 .captions { width: 420px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: auto; border-right: 1px solid var(--line); }
@@ -233,7 +239,6 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .captions .times label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .captions .times input { width: 100px; }
 .item.caption { cursor: ns-resize; }
-.row.caption .clip { background: #3f6b5c; }
 .captions progress { display: block; width: 100%; }
 
 /* suara */
@@ -251,7 +256,6 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .record { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
 .record.on { border-color: #e5636b; }
 .record .dot { width: 10px; height: 10px; background: #e5636b; border-radius: 2px; }
-.row.voiceover .clip { background: #2f6b55; }
 .row.recording .track-label { color: #e5636b; }
 .row.recording .lane { position: relative; }
 .row.recording .take { position: absolute; top: 2px; bottom: 2px; border-radius: 4px; background: repeating-linear-gradient(90deg, #e5636b 0 3px, #7c343a 3px 6px); }
@@ -292,7 +296,6 @@ progress { width: 100%; height: 12px; accent-color: var(--accent); }
 .strip button { width: 96px; height: 64px; padding: 2px; flex: none; }
 .strip button[aria-pressed="true"] { border-color: var(--accent); }
 .strip img { width: 100%; height: 100%; object-fit: contain; }
-.row.overlay .clip { overflow: hidden; }
 .inspector > .muted { overflow-wrap: anywhere; flex-shrink: 0; }
 
 /* konfirmasi dan asisten AI */

@@ -3,6 +3,7 @@
 import type { CaptionStyle, Clip, ClipProps, Doc, Media, Ratio, TextStyle, Track, TrackKind, VoicePart, Word } from "../types";
 import type { Cue } from "../srt";
 import { captionClips, defaultCaptionStyle, followVideo, joinWords, shiftWords, splitWords } from "./captions.ts";
+import { followLinks, freeTrack, isLegacy, migrateTracks, newTrack, partnerOf, visualOf } from "./tracks.ts";
 
 export type Command =
   | { type: "addMedia"; media: Media[] }
@@ -25,20 +26,20 @@ export type Command =
     }
   | { type: "swapMedia"; clipId: string; mediaId: string; originalId?: string }
   | { type: "moveClip"; clipId: string; toIndex: number }
-  | { type: "moveLayer"; clipId: string; start: number }
+  | { type: "moveLayer"; clipId: string; start: number; trackId?: string }
   | { type: "split"; time: number; targets: { clipId: string; newId: string }[] }
   | { type: "trim"; clipId: string; edge: "start" | "end"; time: number }
   | { type: "remove"; clipIds: string[] }
-  | { type: "paste"; time: number; items: { kind: TrackKind; clip: Clip }[] }
+  | { type: "paste"; time: number; items: { trackId?: string; kind: TrackKind; clip: Clip }[] }
   | { type: "duplicate"; targets: { clipId: string; newId: string }[] }
   | { type: "freeze"; time: number; ids: [string, string]; duration: number }
   | { type: "updateClips"; clipIds: string[]; patch: Partial<ClipProps> }
   | { type: "setSpeed"; clipIds: string[]; speed: number }
-  | { type: "detachAudio"; targets: { clipId: string; newId: string }[] }
+  | { type: "unlink"; clipIds: string[] }
+  | { type: "addTrack"; kind: TrackKind; id: string }
+  | { type: "removeTrack"; trackId: string }
   | { type: "setTrack"; trackId: string; patch: Partial<Pick<Track, "hidden" | "muted" | "locked">> }
   | { type: "setRatio"; ratio: Ratio };
-
-export const TRACK_KINDS: TrackKind[] = ["overlay", "video", "audio", "caption", "voiceover", "music", "sfx"];
 
 export const MIN_SPEED = 0.25;
 export const MAX_SPEED = 4;
@@ -74,43 +75,34 @@ export const newClip = (id: string, mediaId: string, duration: number): Clip => 
   freeze: false,
 });
 
-const emptyTrack = (kind: TrackKind): Track => ({
-  id: kind,
-  kind,
-  hidden: false,
-  muted: false,
-  locked: false,
-  clips: [],
-});
-
 export function emptyDoc(ratio: Ratio): Doc {
-  return { ratio, media: [], tracks: TRACK_KINDS.map(emptyTrack), captionStyle: defaultCaptionStyle(), voice: [] };
+  // Urutan array = urutan di timeline, dari atas ke bawah.
+  const tracks = [newTrack("g2", "visual"), { ...newTrack("g1", "visual"), main: true }, newTrack("a1", "audio")];
+  return { ratio, media: [], tracks, captionStyle: defaultCaptionStyle(), voice: [] };
 }
 
 /** Lengkapi project lama yang belum punya properti baru. */
 export function normalizeDoc(doc: Doc): Doc {
-  return {
+  const complete = {
     ...doc,
     captionStyle: { ...defaultCaptionStyle(), ...doc.captionStyle },
     voice: doc.voice ?? [],
     media: doc.media.map((m) => ({ ...m, kind: m.kind ?? "video" })),
-    tracks: TRACK_KINDS.map((kind) => {
-      const track = doc.tracks.find((t) => t.kind === kind) ?? emptyTrack(kind);
-      return {
-        ...track,
-        clips: track.clips.map((c) => ({ ...newClip(c.id, c.mediaId, c.duration), ...c })),
-      };
-    }),
+    tracks: doc.tracks.map((track) => ({
+      ...track,
+      clips: track.clips.map((c) => ({ ...newClip(c.id, c.mediaId, c.duration), ...c })),
+    })),
   };
+  return isLegacy(complete) ? { ...complete, tracks: migrateTracks(complete) } : complete;
 }
 
-export const videoTrack = (doc: Doc): Track => doc.tracks.find((t) => t.kind === "video")!;
+export const videoTrack = (doc: Doc): Track => doc.tracks.find((t) => t.main)!;
 
 /** Lama hasil. Musik dan caption tidak memperpanjang video; kelebihannya dipotong. */
 export function docDuration(doc: Doc): number {
-  const ends = (tracks: Track[]) => tracks.flatMap((t) => t.clips.map((c) => c.start + c.duration));
-  const others = ends(doc.tracks.filter((t) => t.kind !== "music" && t.kind !== "caption"));
-  return Math.max(0, ...(others.length ? others : ends(doc.tracks)));
+  const clips = doc.tracks.flatMap((t) => t.clips);
+  const others = clips.filter((c) => c.role !== "music" && c.caption === undefined);
+  return Math.max(0, ...(others.length ? others : clips).map((c) => c.start + c.duration));
 }
 
 /** Klip di track video selalu rapat: posisi mulai dihitung dari urutan. */
@@ -130,7 +122,7 @@ function editTracks(doc: Doc, change: (clips: Clip[], track: Track) => Clip[]): 
     if (track.locked) return track;
     let clips = change(track.clips, track);
     if (clips === track.clips) return track;
-    if (track.kind === "video") clips = pack(clips);
+    if (track.main) clips = pack(clips);
     changed = true;
     return { ...track, clips };
   });
@@ -183,7 +175,7 @@ function splitText(text: string, share: number): [string, string] {
 }
 
 function insertAt(track: Track, clips: Clip[], added: Clip[], time: number): Clip[] {
-  if (track.kind !== "video") {
+  if (!track.main) {
     // Klip audio bebas: pertahankan jarak antar klip yang disalin.
     const first = Math.min(...added.map((c) => c.start));
     return [...clips, ...added.map((c) => ({ ...c, start: time + c.start - first }))];
@@ -195,7 +187,31 @@ function insertAt(track: Track, clips: Clip[], added: Clip[], time: number): Cli
 /** Mengembalikan dokumen yang sama jika perintah tidak mengubah apa pun. */
 export function applyCommand(doc: Doc, cmd: Command): Doc {
   const next = apply(doc, cmd);
-  return next === doc ? doc : followVideo(doc, next);
+  return next === doc ? doc : followVideo(doc, followLinks(next));
+}
+
+/** Perintah pada suara berpasangan dijalankan pada gambarnya; suaranya lalu mengikuti. */
+const toVisual = (doc: Doc, id: string) => visualOf(doc, id)?.id ?? id;
+
+/** Taruh klip di baris bebas yang kosong pada waktunya, atau baris baru. */
+function place(doc: Doc, kind: TrackKind, clips: Clip[], prefer?: (t: Track) => boolean): Doc {
+  if (!clips.length) return doc;
+  const start = Math.min(...clips.map((c) => c.start));
+  const end = Math.max(...clips.map((c) => c.start + c.duration));
+  const preferred = prefer && doc.tracks.find((t) => t.kind === kind && !t.main && !t.locked && prefer(t));
+  const { tracks, trackId } = preferred
+    ? { tracks: doc.tracks, trackId: preferred.id }
+    : freeTrack(doc.tracks, kind, start, end, `baris-${clips[0].id}`);
+  return { ...doc, tracks: tracks.map((t) => (t.id === trackId ? { ...t, clips: [...t.clips, ...clips] } : t)) };
+}
+
+/** Video masuk sebagai dua klip: gambar (bisu) dan suara yang berpasangan. */
+function split2(clip: Clip, source: Media | undefined): { picture: Clip; sound: Clip[] } {
+  if (source?.kind !== "video" || !source.hasAudio) return { picture: clip, sound: [] };
+  return {
+    picture: { ...clip, muted: true, link: clip.id },
+    sound: [{ ...clip, id: `${clip.id}-suara`, link: clip.id }],
+  };
 }
 
 function apply(doc: Doc, cmd: Command): Doc {
@@ -218,11 +234,12 @@ function apply(doc: Doc, cmd: Command): Doc {
     }
     case "addClip": {
       const source = media(cmd.mediaId);
-      if (!source) return doc;
-      if (source.kind !== "video") return doc;
-      return editTracks(doc, (clips, t) =>
-        t.kind === "video" ? [...clips, newClip(cmd.clipId, source.id, source.duration)] : clips,
-      );
+      if (source?.kind !== "video" || videoTrack(doc).locked) return doc;
+      const { picture, sound } = split2(newClip(cmd.clipId, source.id, source.duration), source);
+      const next = editTracks(doc, (clips, t) => (t.main ? [...clips, picture] : clips));
+      // Posisi suaranya disamakan oleh followLinks setelah baris utama dirapatkan.
+      const start = videoTrack(next).clips.at(-1)!.start;
+      return place(next, "audio", sound.map((c) => ({ ...c, start })));
     }
     case "addLayer": {
       const source = media(cmd.mediaId);
@@ -232,12 +249,15 @@ function apply(doc: Doc, cmd: Command): Doc {
         ...newClip(cmd.clipId, source.id, still ? STILL_SECONDS : source.duration),
         start: Math.max(0, cmd.time),
         freeze: still,
-        // B-roll video dibisukan dulu; gambar tidak memenuhi bingkai.
-        muted: source.kind === "video",
+        // Gambar tidak memenuhi bingkai.
         zoom: still ? 0.6 : 1,
       };
-      const kind: TrackKind = source.kind === "audio" ? (cmd.track ?? "music") : "overlay";
-      return editTracks(doc, (clips, t) => (t.kind === kind ? [...clips, clip] : clips));
+      if (source.kind === "audio") {
+        return place(doc, "audio", [{ ...clip, role: cmd.track ?? "music" }]);
+      }
+      // Suara B-roll dibisukan dulu.
+      const { picture, sound } = split2({ ...clip, muted: source.kind === "video" }, source);
+      return place(place(doc, "visual", [picture]), "audio", sound);
     }
     case "addText": {
       const clip: Clip = {
@@ -247,7 +267,7 @@ function apply(doc: Doc, cmd: Command): Doc {
         y: cmd.y,
         text: cmd.text,
       };
-      return editTracks(doc, (clips, t) => (t.kind === "overlay" ? [...clips, clip] : clips));
+      return place(doc, "visual", [clip]);
     }
     case "addBlur": {
       const clip: Clip = {
@@ -256,7 +276,7 @@ function apply(doc: Doc, cmd: Command): Doc {
         freeze: true,
         blurBox: { width: 0.3, height: 0.15 },
       };
-      return editTracks(doc, (clips, t) => (t.kind === "overlay" ? [...clips, clip] : clips));
+      return place(doc, "visual", [clip]);
     }
     case "addCaptions": {
       const added = cmd.items.map((i) => ({
@@ -266,25 +286,24 @@ function apply(doc: Doc, cmd: Command): Doc {
         caption: i.text,
         words: i.words,
       }));
-      return editTracks(doc, (clips, t) =>
-        t.kind === "caption" && (added.length || (cmd.replace && clips.length))
-          ? [...(cmd.replace ? [] : clips), ...added]
-          : clips,
-      );
+      const row = doc.tracks.find((t) => t.clips.some((c) => c.caption !== undefined));
+      if (row?.locked) return doc;
+      const base = cmd.replace
+        ? editTracks(doc, (clips) => mapClips(clips, (c) => (c.caption !== undefined ? [] : c)))
+        : doc;
+      return place(base, "visual", added, (t) => t.id === row?.id);
     }
     case "setCaptionTime": {
       const start = Math.max(0, cmd.start);
-      return editTracks(doc, (clips, t) =>
-        t.kind === "caption"
-          ? mapClips(clips, (c) => {
-              if (c.id !== cmd.clipId) return c;
+      return editTracks(doc, (clips) =>
+        mapClips(clips, (c) => {
+              if (c.id !== cmd.clipId || c.caption === undefined) return c;
               const duration = Math.max(MIN_CLIP, cmd.end - start);
               // Mengubah awal saja tidak menggeser ucapannya; memindahkan seluruhnya ikut.
               const resized = Math.abs(duration - c.duration) > 1e-6;
               const words = c.words && resized ? shiftWords(c.words, c.start - start) : c.words;
               return patchClip(c, { start, duration, ...(words && { words }) });
-            })
-          : clips,
+        }),
       );
     }
     case "mergeCaption": {
@@ -294,13 +313,11 @@ function apply(doc: Doc, cmd: Command): Doc {
       if (index < 0 || !next) return doc;
       const first = sorted[index];
       const end = Math.max(first.start + first.duration, next.start + next.duration);
-      return editTracks(doc, (clips, t) =>
-        t.kind === "caption"
-          ? clips.flatMap((c) =>
-              c.id === next.id ? [] : c === first ? [{ ...c, duration: end - c.start, caption: `${c.caption} ${next.caption}`,
-                words: c.words && next.words ? [...c.words, ...shiftWords(next.words, next.start - c.start)] : undefined }] : [c],
-            )
-          : clips,
+      return editTracks(doc, (clips) =>
+        mapClips(clips, (c) =>
+          c.id === next.id ? [] : c.id !== first.id ? c : { ...c, duration: end - c.start, caption: `${c.caption} ${next.caption}`,
+            words: c.words && next.words ? [...c.words, ...shiftWords(next.words, next.start - c.start)] : undefined },
+        ),
       );
     }
     case "setCaptionStyle": {
@@ -313,10 +330,9 @@ function apply(doc: Doc, cmd: Command): Doc {
       const source = media(cmd.mediaId);
       if (!source) return doc;
       const clip = { ...newClip(cmd.clipId, source.id, source.duration), start: Math.max(0, cmd.start), part: cmd.part };
-      return editTracks(doc, (clips, t) => (t.kind === "voiceover" ? [...clips, clip] : clips));
+      return place(doc, "audio", [clip]);
     }
     case "placeVoice": {
-      if (doc.tracks.find((t) => t.kind === "voiceover")!.locked) return doc;
       const parts = new Set(cmd.items.map((i) => i.part));
       let start = Math.max(0, cmd.time);
       const starts = new Map<string, number>();
@@ -337,42 +353,73 @@ function apply(doc: Doc, cmd: Command): Doc {
           : [],
       );
       // Bagian yang sudah ada di timeline diganti, tidak ditumpuk.
-      return editTracks(doc, (clips, t) => {
-        if (t.kind === "voiceover") return [...clips.filter((c) => !parts.has(c.part!)), ...voices];
-        if (t.kind === "caption" && captions.length) return [...clips.filter((c) => !parts.has(c.part!)), ...captions];
-        return clips;
-      });
-    }
-    case "swapMedia":
-      if (!media(cmd.mediaId)) return doc;
-      return editTracks(doc, (clips) =>
+      const voiceRow = doc.tracks.find((t) => t.kind === "audio" && t.clips.some((c) => c.part))?.id;
+      const captionRow = doc.tracks.find((t) => t.clips.some((c) => c.caption !== undefined))?.id;
+      const cleared = editTracks(doc, (clips, t) =>
         mapClips(clips, (c) =>
-          c.id === cmd.clipId ? patchClip(c, { mediaId: cmd.mediaId, originalId: cmd.originalId }) : c,
+          c.part && parts.has(c.part) && (t.kind === "audio" || captions.length) ? [] : c,
         ),
       );
+      const voiced = place(cleared, "audio", voices, (t) => t.id === voiceRow);
+      return place(voiced, "visual", captions, (t) => t.id === captionRow);
+    }
+    case "swapMedia": {
+      if (!media(cmd.mediaId)) return doc;
+      // Suara yang dibersihkan dipasang di klip suaranya.
+      const target = partnerOf(doc, cmd.clipId)?.id ?? cmd.clipId;
+      return editTracks(doc, (clips) =>
+        mapClips(clips, (c) =>
+          c.id === target ? patchClip(c, { mediaId: cmd.mediaId, originalId: cmd.originalId }) : c,
+        ),
+      );
+    }
     case "moveClip":
       return editTracks(doc, (clips, t) => {
-        const from = clips.findIndex((c) => c.id === cmd.clipId);
+        const from = clips.findIndex((c) => c.id === toVisual(doc, cmd.clipId));
         const to = Math.max(0, Math.min(cmd.toIndex, clips.length - 1));
-        if (t.kind !== "video" || from < 0 || from === to) return clips;
+        if (!t.main || from < 0 || from === to) return clips;
         const out = [...clips];
         out.splice(to, 0, ...out.splice(from, 1));
         return out;
       });
-    case "moveLayer":
-      return editTracks(doc, (clips, t) =>
-        t.kind === "video"
-          ? clips
-          : mapClips(clips, (c) =>
-              c.id === cmd.clipId ? patchClip(c, { start: Math.max(0, cmd.start) }) : c,
-            ),
-      );
-    case "split":
-      return editTracks(doc, (clips) =>
+    case "moveLayer": {
+      const id = toVisual(doc, cmd.clipId);
+      // Suara pasangan boleh pindah ke baris audio lain; waktunya tetap mengikuti gambar.
+      let base = doc;
+      let trackId = cmd.trackId;
+      if (id !== cmd.clipId) {
+        base = moveRow(doc, cmd.clipId, trackId);
+        trackId = undefined;
+      }
+      const from = base.tracks.find((t) => t.clips.some((c) => c.id === id));
+      const clip = from?.clips.find((c) => c.id === id);
+      if (!from || !clip || from.locked) return base;
+      const moved = patchClip(clip, { start: Math.max(0, cmd.start) });
+      const to = base.tracks.find((t) => t.id === trackId) ?? from;
+      if (to === from) {
+        return from.main ? base : editTracks(base, (clips, t) => (t === from ? mapClips(clips, (c) => (c === clip ? moved : c)) : clips));
+      }
+      if (to.locked || to.kind !== from.kind) return base;
+      // Baris utama hanya menerima video.
+      if (to.main && (media(clip.mediaId)?.kind !== "video" || clip.text || clip.blurBox)) return base;
+      return editTracks(base, (clips, t) => {
+        if (t === from) return clips.filter((c) => c !== clip);
+        if (t !== to) return clips;
+        return t.main ? insertAt(t, clips, [moved], moved.start) : [...clips, moved];
+      });
+    }
+    case "split": {
+      const targets = cmd.targets.map((t) => ({ ...t, clipId: toVisual(doc, t.clipId) }));
+      const halves: [string, string][] = [];
+      const next = editTracks(doc, (clips) =>
         mapClips(clips, (c) => {
-          const target = cmd.targets.find((t) => t.clipId === c.id);
+          const target = targets.find((t) => t.clipId === c.id);
           const parts = target && cut(c, cmd.time, target.newId);
           if (!parts) return c;
+          if (c.link) {
+            parts[1] = { ...parts[1], link: target.newId };
+            halves.push([c.link, target.newId]);
+          }
           if (c.caption === undefined) return parts;
           const at = parts[0].duration;
           if (c.words && c.caption === joinWords(c.words) && c.words.length > 1) {
@@ -389,10 +436,13 @@ function apply(doc: Doc, cmd: Command): Doc {
           return [{ ...parts[0], words: undefined, caption: first }, { ...parts[1], words: undefined, caption: second }];
         }),
       );
-    case "trim":
+      return addPartners(next, halves);
+    }
+    case "trim": {
+      const id = toVisual(doc, cmd.clipId);
       return editTracks(doc, (clips, track) =>
         mapClips(clips, (c) => {
-          if (c.id !== cmd.clipId) return c;
+          if (c.id !== id) return c;
           const limit = c.freeze ? Infinity : (media(c.mediaId)?.duration ?? 0);
           if (cmd.edge === "end") {
             const max = (limit - c.in) / c.speed;
@@ -402,36 +452,57 @@ function apply(doc: Doc, cmd: Command): Doc {
           // Geser titik awal: tidak boleh melewati awal file atau menghabiskan klip.
           let delta = Math.min(cmd.time - c.start, c.duration - MIN_CLIP);
           if (!c.freeze) delta = Math.max(delta, -c.in / c.speed);
-          if (track.kind !== "video") delta = Math.max(delta, -c.start);
+          if (!track.main) delta = Math.max(delta, -c.start);
           return patchClip(c, {
             ...(c.words && { words: shiftWords(c.words, -delta) }),
             in: c.freeze ? c.in : c.in + delta * c.speed,
             duration: c.duration - delta,
-            start: track.kind === "video" ? c.start : c.start + delta,
+            start: track.main ? c.start : c.start + delta,
           });
         }),
       );
-    case "remove":
-      return editTracks(doc, (clips) => mapClips(clips, (c) => (cmd.clipIds.includes(c.id) ? [] : c)));
+    }
+    case "remove": {
+      // Pasangannya ikut terhapus.
+      const links = new Set(doc.tracks.flatMap((t) => (t.locked ? [] : t.clips))
+        .filter((c) => cmd.clipIds.includes(c.id) && c.link).map((c) => c.link));
+      return editTracks(doc, (clips) =>
+        mapClips(clips, (c) => (cmd.clipIds.includes(c.id) || (c.link && links.has(c.link)) ? [] : c)));
+    }
+    case "unlink": {
+      const links = new Set(doc.tracks.flatMap((t) => t.clips)
+        .filter((c) => cmd.clipIds.includes(c.id) && c.link).map((c) => c.link));
+      return editTracks(doc, (clips) => mapClips(clips, (c) => (c.link && links.has(c.link) ? { ...c, link: undefined } : c)));
+    }
     case "paste":
       return editTracks(doc, (clips, track) => {
         const added = cmd.items
-          .filter((i) => i.kind === track.kind && (i.clip.text || i.clip.blurBox || i.clip.caption !== undefined || media(i.clip.mediaId)))
+          .filter((i) => {
+            const home = doc.tracks.find((t) => t.id === i.trackId && !t.locked && t.kind === i.kind);
+            const target = home ?? doc.tracks.find((t) => t.kind === i.kind && !t.locked);
+            return target?.id === track.id && (i.clip.text || i.clip.blurBox || i.clip.caption !== undefined || media(i.clip.mediaId));
+          })
           .map((i) => i.clip);
         return added.length ? insertAt(track, clips, added, cmd.time) : clips;
       });
-    case "duplicate":
-      return editTracks(doc, (clips, track) =>
+    case "duplicate": {
+      const targets = cmd.targets.map((t) => ({ ...t, clipId: toVisual(doc, t.clipId) }));
+      const halves: [string, string][] = [];
+      const next = editTracks(doc, (clips, track) =>
         mapClips(clips, (c) => {
-          const target = cmd.targets.find((t) => t.clipId === c.id);
+          const target = targets.find((t) => t.clipId === c.id);
           if (!target) return c;
-          const start = track.kind === "video" ? c.start : c.start + c.duration;
-          return [c, { ...c, id: target.newId, start }];
+          if (c.link) halves.push([c.link, target.newId]);
+          const start = track.main ? c.start : c.start + c.duration;
+          return [c, { ...c, id: target.newId, start, ...(c.link && { link: target.newId }) }];
         }),
       );
-    case "freeze":
-      return editTracks(doc, (clips, track) => {
-        if (track.kind !== "video") return clips;
+      return addPartners(next, halves);
+    }
+    case "freeze": {
+      const halves: [string, string][] = [];
+      const next = editTracks(doc, (clips, track) => {
+        if (!track.main) return clips;
         return mapClips(clips, (c) => {
           const end = c.start + c.duration;
           if (c.freeze || cmd.time < c.start || cmd.time > end) return c;
@@ -448,18 +519,41 @@ function apply(doc: Doc, cmd: Command): Doc {
             fadeIn: 0,
             fadeOut: 0,
             dissolve: 0,
+            link: undefined,
           };
           const parts = cut(c, cmd.time, cmd.ids[1]);
-          if (parts) return [parts[0], still, parts[1]];
+          if (parts) {
+            if (c.link) {
+              parts[1] = { ...parts[1], link: cmd.ids[1] };
+              halves.push([c.link, cmd.ids[1]]);
+            }
+            return [parts[0], still, parts[1]];
+          }
           return cmd.time - c.start < MIN_CLIP ? [still, c] : [c, still];
         });
       });
-    case "updateClips":
+      return addPartners(next, halves);
+    }
+    case "updateClips": {
+      // Volume dan bisu milik klip suara; fade milik gambar (suaranya mengikuti).
+      const picked = cmd.clipIds.flatMap((id) => {
+        const partner = partnerOf(doc, id);
+        const visual = visualOf(doc, id)?.id;
+        const { volume, muted, fadeIn, fadeOut, ...rest } = cmd.patch;
+        const sound = { ...(volume !== undefined && { volume }), ...(muted !== undefined && { muted }) };
+        const fades = { ...(fadeIn !== undefined && { fadeIn }), ...(fadeOut !== undefined && { fadeOut }) };
+        if (partner) return [{ id, patch: { ...rest, ...fades } }, { id: partner.id, patch: sound }];
+        if (visual) return [{ id, patch: { ...rest, ...sound } }, { id: visual, patch: fades }];
+        return [{ id, patch: cmd.patch }];
+      });
+      const patches = new Map<string, Partial<ClipProps>>();
+      picked.forEach(({ id, patch }) => patches.set(id, { ...patches.get(id), ...patch }));
       return editTracks(doc, (clips, track) =>
         mapClips(clips, (c) => {
           const chosen = (x?: Clip) => !!x && cmd.clipIds.includes(x.id);
-          let next = chosen(c) ? patchClip(c, cmd.patch) : c;
-          if (track.kind !== "video") return next;
+          const patch = patches.get(c.id);
+          let next = patch ? patchClip(c, patch) : c;
+          if (!track.main) return next;
           // Fade dan cross dissolve di satu sambungan saling menggantikan: yang terakhir dipilih berlaku.
           const i = clips.indexOf(c);
           const { dissolve, fadeIn, fadeOut } = cmd.patch;
@@ -472,32 +566,28 @@ function apply(doc: Doc, cmd: Command): Doc {
           return next;
         }),
       );
+    }
     case "setSpeed": {
       const speed = Math.max(MIN_SPEED, Math.min(cmd.speed, MAX_SPEED));
+      const ids = cmd.clipIds.map((id) => toVisual(doc, id));
       return editTracks(doc, (clips) =>
         mapClips(clips, (c) =>
-          cmd.clipIds.includes(c.id) && !c.freeze && c.speed !== speed
+          ids.includes(c.id) && !c.freeze && c.speed !== speed
             ? { ...c, speed, duration: (c.duration * c.speed) / speed }
             : c,
         ),
       );
     }
-    case "detachAudio": {
-      if (videoTrack(doc).locked || doc.tracks.find((t) => t.kind === "audio")!.locked) return doc;
-      const sources = videoTrack(doc).clips.flatMap((c) => {
-        const target = cmd.targets.find((t) => t.clipId === c.id);
-        const usable = target && !c.muted && !c.freeze && media(c.mediaId)?.hasAudio;
-        return usable ? [{ clip: c, id: target.newId }] : [];
-      });
-      if (!sources.length) return doc;
-      return editTracks(doc, (clips, track) => {
-        if (track.kind === "audio") {
-          return [...clips, ...sources.map((s) => ({ ...s.clip, id: s.id }))];
-        }
-        return mapClips(clips, (c) =>
-          sources.some((s) => s.clip.id === c.id) ? { ...c, muted: true } : c,
-        );
-      });
+    case "addTrack": {
+      const track = newTrack(cmd.id, cmd.kind);
+      // Baris gambar baru di paling atas, baris audio baru di paling bawah.
+      return { ...doc, tracks: cmd.kind === "visual" ? [track, ...doc.tracks] : [...doc.tracks, track] };
+    }
+    case "removeTrack": {
+      const track = doc.tracks.find((t) => t.id === cmd.trackId);
+      const last = !!track && doc.tracks.filter((t) => t.kind === track.kind && !t.main).length < 2;
+      if (!track || track.main || track.locked || track.clips.length || (track.kind === "audio" && last)) return doc;
+      return { ...doc, tracks: doc.tracks.filter((t) => t !== track) };
     }
     case "setTrack": {
       const track = doc.tracks.find((t) => t.id === cmd.trackId);
@@ -509,6 +599,29 @@ function apply(doc: Doc, cmd: Command): Doc {
     case "setRatio":
       return doc.ratio === cmd.ratio ? doc : { ...doc, ratio: cmd.ratio };
   }
+}
+
+/** Pindahkan klip ke baris lain yang sejenis, tanpa mengubah waktunya. */
+function moveRow(doc: Doc, clipId: string, trackId: string | undefined): Doc {
+  const from = doc.tracks.find((t) => t.clips.some((c) => c.id === clipId));
+  const to = doc.tracks.find((t) => t.id === trackId);
+  if (!from || !to || from === to || from.locked || to.locked || from.kind !== to.kind) return doc;
+  const clip = from.clips.find((c) => c.id === clipId)!;
+  return editTracks(doc, (clips, t) => (t === from ? clips.filter((c) => c !== clip) : t === to ? [...clips, clip] : clips));
+}
+
+/** Buatkan klip suara untuk gambar baru hasil potong atau duplikat; `[linkAsal, linkBaru]`. */
+function addPartners(doc: Doc, halves: [string, string][]): Doc {
+  if (!halves.length) return doc;
+  return {
+    ...doc,
+    tracks: doc.tracks.map((t) => {
+      if (t.kind !== "audio") return t;
+      const added = t.clips.flatMap((c) =>
+        halves.filter(([from]) => from === c.link).map(([, link]) => ({ ...c, id: `${link}-suara`, link })));
+      return added.length ? { ...t, clips: [...t.clips, ...added] } : t;
+    }),
+  };
 }
 
 export interface History {

@@ -1,7 +1,7 @@
 // Gambar, B-roll, dan teks di atas video utama.
 import { useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
-import { blurSigma, cssFilter, fadeLevel, frameSize, layerOrder, place } from "../render";
+import { blurSigma, cssFilter, fadeLevel, frameSize, overlayClips, place } from "../render";
 import type { Placement } from "../render";
 import { docDuration } from "../state/commands";
 import { cacheKey, useStore } from "../state/store";
@@ -78,15 +78,13 @@ export function Layers({ size, grid }: { size: Size; grid: boolean }) {
   const { dispatch, endGroup } = useStore.getState();
   const [editing, setEditing] = useState<string | null>(null);
 
-  const track = doc.tracks.find((t) => t.kind === "overlay")!;
   const duration = docDuration(doc);
-  const active = useMemo(
-    () => layerOrder(track.clips),
-    [track.clips],
-  ).filter((c) => {
+  const clips = useMemo(() => overlayClips(doc), [doc]);
+  const active = clips.filter((c) => {
     const end = c.start + c.duration;
     return time >= c.start && (time < end || (time >= duration - 0.001 && end >= duration - 0.001));
   });
+  const rowOf = (clip: Clip) => doc.tracks.find((t) => t.clips.includes(clip))!;
   if (!size.width) return null;
 
   // Teks digambar pada ukuran hasil ekspor lalu diperkecil.
@@ -96,7 +94,7 @@ export function Layers({ size, grid }: { size: Size; grid: boolean }) {
   const move = (e: PointerEvent, clip: Clip, rect: Placement) => {
     e.stopPropagation();
     useStore.setState({ selected: [clip.id], playing: false });
-    if (track.locked || editing === clip.id) return;
+    if (rowOf(clip).locked || editing === clip.id) return;
     const from = { x: e.clientX, y: e.clientY };
     const lines = [0.5, ...(grid ? Array.from({ length: n + 1 }, (_, i) => i / n) : [])];
     const onMove = (ev: globalThis.PointerEvent) => {
@@ -144,11 +142,11 @@ export function Layers({ size, grid }: { size: Size; grid: boolean }) {
         else return null;
         return (
           <div key={clip.id} className={`item ${selected.includes(clip.id) ? "selected" : ""}`}
-            style={{ ...rect, visibility: track.hidden ? "hidden" : "visible",
+            style={{ ...rect,
               // Di elemen ini, bukan di anaknya: induk yang tembus pandang mematikan backdrop-filter.
               ...(clip.blurBox && { backdropFilter: `blur(${blurSigma(size)}px)` }) }}
             onPointerDown={(e) => move(e, clip, rect)}
-            onDoubleClick={() => clip.text && !track.locked && setEditing(clip.id)}>
+            onDoubleClick={() => clip.text && !rowOf(clip).locked && setEditing(clip.id)}>
             <div style={{ position: "absolute", inset: 0, opacity: fadeLevel(clip, time - clip.start), filter: cssFilter(clip.adjust) }}>
               {image && <img src={image.toDataURL()} alt={clip.text!.content} draggable={false} style={{ width: "100%", height: "100%" }} />}
               {media && (
@@ -156,7 +154,7 @@ export function Layers({ size, grid }: { size: Size; grid: boolean }) {
                   {(style) =>
                     media.kind === "image"
                       ? <OverlayImage media={media} style={style} />
-                      : <OverlayVideo clip={clip} media={media} style={style} trackMuted={track.muted} />}
+                      : <OverlayVideo clip={clip} media={media} style={style} trackMuted={rowOf(clip).muted} />}
                 </Framed>
               )}
             </div>

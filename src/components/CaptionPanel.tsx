@@ -19,8 +19,8 @@ export function CaptionPanel() {
   const selected = useStore((s) => s.selected);
   const { dispatch, endGroup, seek, fail } = useStore.getState();
   const { doc } = project.history;
-  const track = doc.tracks.find((t) => t.kind === "caption")!;
   const clips = captionClips(doc);
+  const locked = doc.tracks.some((t) => t.locked && t.clips.some((c) => c.caption !== undefined));
   const current = clips.find((c) => selected.includes(c.id));
 
   const auto = useAutoCaption((s) => s.progress);
@@ -62,9 +62,9 @@ export function CaptionPanel() {
     <aside className="captions">
       <h2>Caption</h2>
       <div className="pair">
-        <button disabled={track.locked} onClick={() => importSrt().catch(fail)}>Impor SRT</button>
+        <button disabled={locked} onClick={() => importSrt().catch(fail)}>Impor SRT</button>
         <button disabled={!captionSrt(doc)} onClick={() => exportSrt().catch(fail)}>Ekspor SRT</button>
-        <button className="primary" disabled={track.locked || auto !== null}
+        <button className="primary" disabled={locked || auto !== null}
           onClick={() => useAutoCaption.getState().start().catch(fail)}>Auto caption</button>
       </div>
       {auto === null ? (
@@ -75,7 +75,7 @@ export function CaptionPanel() {
           <button onClick={() => void useAutoCaption.getState().cancel()}>Batalkan</button>
         </div>
       )}
-      <fieldset disabled={track.locked}>
+      <fieldset disabled={locked}>
         <ol>
           {clips.map((c) => {
             const active = c.id === current?.id;

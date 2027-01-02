@@ -49,7 +49,7 @@
  },
  {
   "name": "get_project",
-  "description": "Isi project: media, track, klip, dan naskah voice over.",
+  "description": "Isi project: media, baris timeline (dari atas: gambar, utama, audio), klip, dan naskah voice over. Gambar dan suara satu video punya \"pair\" yang sama dan diedit bersama.",
   "inputSchema": {
    "type": "object",
    "properties": {},
@@ -88,7 +88,7 @@
  },
  {
   "name": "add_clip",
-  "description": "Tambahkan video dari media ke ujung track video.",
+  "description": "Tambahkan video dari media ke ujung baris utama; suaranya otomatis ke baris audio.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -104,7 +104,7 @@
  },
  {
   "name": "add_layer",
-  "description": "Taruh gambar/video di track overlay atau audio di track musik/efek pada waktu tertentu.",
+  "description": "Taruh gambar/video di baris gambar atas atau audio di baris audio pada waktu tertentu. Baris dipilih otomatis.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -132,7 +132,7 @@
  },
  {
   "name": "split",
-  "description": "Potong klip video di waktu tertentu menjadi dua.",
+  "description": "Potong klip di baris utama (beserta suaranya) di waktu tertentu menjadi dua.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -196,7 +196,7 @@
  },
  {
   "name": "move_clip",
-  "description": "Pindahkan klip video ke urutan lain (0 = paling awal).",
+  "description": "Pindahkan klip baris utama ke urutan lain (0 = paling awal); suaranya ikut.",
   "inputSchema": {
    "type": "object",
    "properties": {

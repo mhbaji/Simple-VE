@@ -98,7 +98,23 @@ const HELPERS = `
   const button = (text) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === text || b.getAttribute("aria-label") === text);
   const click = async (text) => { const b = await until(() => button(text), "tombol " + text); if (b.disabled) throw new Error("tombol mati: " + text); b.click(); await sleep(400); };
   const doc = () => S().open.history.doc;
-  const clips = (kind) => doc().tracks.find((t) => t.kind === kind).clips;
+  /** "video" = baris utama; "overlay" = baris gambar di atasnya; "audio" = semua baris audio. */
+  const rows = (kind) => doc().tracks.filter((t) => kind === "video" ? t.main : kind === "overlay" ? t.kind === "visual" && !t.main : t.kind === "audio");
+  const clips = (kind) => rows(kind).flatMap((t) => t.clips);
+  /** Seret klip di timeline ke baris lain. */
+  const dragTo = async (title, row, dx = 0) => {
+    const clip = await until(() => [...document.querySelectorAll(".clip")].find((c) => c.title === title), "klip " + title);
+    const lane = document.querySelector('[data-track="' + row + '"]');
+    lane.scrollIntoView({ block: "nearest" }); await sleep(100);
+    const a = clip.getBoundingClientRect(), b = lane.getBoundingClientRect();
+    const at = (x, y) => ({ bubbles: true, button: 0, clientX: x, clientY: y });
+    const x = a.x + 20;
+    clip.dispatchEvent(new PointerEvent("pointerdown", at(x, a.y + a.height / 2)));
+    window.dispatchEvent(new PointerEvent("pointermove", at(x + dx, b.y + b.height / 2)));
+    await sleep(100);
+    window.dispatchEvent(new PointerEvent("pointerup", at(x + dx, b.y + b.height / 2)));
+    await sleep(400);
+  };
   const end = () => Math.max(...doc().tracks.flatMap((t) => t.clips.map((c) => c.start + c.duration)));
   /** Putar melewati akhir video. */
   const playToEnd = async () => {
@@ -128,6 +144,20 @@ function steps(videos) {
       await click("Media"); window.simpleve.setState({ selected: [] }); await sleep(300); await click("Tambah kotak blur");
       S().dispatch({ type: "addCaptions", items: [{ id: "cc", start: 0.2, end: 2, text: "Caption uji coba" }], replace: false });
       ${select("overlay", 0)} await playToEnd(); await click("Caption"); await click("Media");`],
+    ["pasangan gambar dan suara, banyak baris, seret antar baris", `
+      if (clips("audio").length !== clips("video").length) throw new Error("suara tidak terpisah: " + clips("audio").length);
+      for (const v of clips("video")) if (!clips("audio").some((a) => a.link === v.link && a.start === v.start && a.duration === v.duration)) throw new Error("pasangan tidak sejajar");
+      await click("+ Gambar"); await click("+ Audio"); const top = doc().tracks[0].id, bottom = doc().tracks.at(-1).id;
+      const first = clips("video")[0], name = doc().media.find((m) => m.id === first.mediaId).name;
+      await dragTo(name, top, 60);
+      const up = doc().tracks[0].clips[0];
+      if (!up || up.id !== first.id) throw new Error("klip tidak pindah ke baris atas");
+      if (clips("audio").find((a) => a.link === up.link).start !== up.start) throw new Error("suara tidak ikut");
+      S().seek(up.start + 0.2); await sleep(600); await playToEnd();
+      window.simpleve.setState({ selected: [up.id] }); await sleep(300); await click("Lepas pasangan");
+      if (doc().tracks[0].clips[0].link) throw new Error("pasangan belum lepas");
+      await playToEnd(); await click("Undo"); await click("Undo"); await click("Undo"); await click("Undo");
+      await click("Hapus baris Audio " + rows("audio").length).catch(() => {});`],
     ["rasio, grid, dan area aman", `for (const name of ["16:9", "9:16", "Grid", "Area aman", "Grid", "Area aman"]) await click(name);`],
     ["undo dan redo", `await click("Undo"); await click("Undo"); await click("Redo"); await click("Redo");`],
     ["semua menu saat berisi", menus],

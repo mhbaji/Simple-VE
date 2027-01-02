@@ -18,7 +18,7 @@ Pemahaman sementara, perlu dipastikan: tombol nyala/mati di halaman edit. Selama
 
 ### 1. Gambar dan suara terpisah otomatis di timeline (dicatat 2 Januari 2027)
 
-Permintaan pemilik: saat video dimasukkan, gambar dan suaranya otomatis terpisah menjadi dua baris (baris gambar dan baris audio). Tampilan Kdenlive lebih cocok.
+**Selesai dikerjakan (tahap 14).** Permintaan pemilik: saat video dimasukkan, gambar dan suaranya otomatis terpisah menjadi dua baris (baris gambar dan baris audio). Tampilan Kdenlive lebih cocok.
 
 Tambahan: baris gambar dan baris audio bisa lebih dari satu dan saling tumpuk, seperti di Kdenlive.
 
